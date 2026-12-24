@@ -7,17 +7,21 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** Today's date as text, such as "2026-01-31". Locks are stored under this. */
 fun todayStamp(zoneId: ZoneId = ZoneId.systemDefault()): String =
     LocalDate.now(zoneId).toString()
 
+/** When [date] begins, in milliseconds. Correct on days when the clocks change. */
 fun startOfDayMillis(date: LocalDate, zoneId: ZoneId = ZoneId.systemDefault()): Long =
     date.atStartOfDay(zoneId)
         .toInstant()
         .toEpochMilli()
 
+/** When tomorrow begins, in milliseconds. */
 fun nextMidnightMillis(zoneId: ZoneId = ZoneId.systemDefault()): Long =
     startOfDayMillis(LocalDate.now(zoneId).plusDays(1), zoneId)
 
+/** "45m", "2h" or "2h 5m". */
 fun formatMinutes(totalMinutes: Int): String {
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
@@ -45,6 +49,7 @@ fun formatDayAndTime(millis: Long, use24Hour: Boolean, zoneId: ZoneId = ZoneId.s
     return "$day at ${formatMinuteOfDay(time.hour * 60 + time.minute, use24Hour)}"
 }
 
+/** A time of day such as "09:30" or "9:30 AM". [minuteOfDay] must be from 0 to 1439. */
 fun formatMinuteOfDay(minuteOfDay: Int, use24Hour: Boolean): String =
     LocalTime.of(minuteOfDay / 60, minuteOfDay % 60)
         .format(DateTimeFormatter.ofPattern(if (use24Hour) "HH:mm" else "h:mm a"))

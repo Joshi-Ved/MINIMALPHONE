@@ -29,6 +29,7 @@ object SiteRules {
         "com.flipkart.android" to listOf("flipkart.com"),
     )
 
+    /** Whether blocking [packageName] also blocks a website. */
     fun hasWebsite(packageName: String): Boolean = packageName in domainsByPackage
 
     /** The apps whose website [host] is. The closest match wins, so YouTube Music is not YouTube. */

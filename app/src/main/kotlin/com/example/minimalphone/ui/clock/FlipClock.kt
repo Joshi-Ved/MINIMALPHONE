@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 
 private const val FLIP_MILLIS = 450
 
+/** A digital clock on split cards that turn over as digits change. */
 @Composable
 fun FlipClock(text: ClockText, showSeconds: Boolean) {
     BoxWithConstraints(Modifier.widthIn(max = 360.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {

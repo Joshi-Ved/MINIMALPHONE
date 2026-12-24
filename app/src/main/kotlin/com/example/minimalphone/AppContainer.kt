@@ -18,6 +18,7 @@ import com.example.minimalphone.service.HomeKeeper
 import com.example.minimalphone.service.PausePasses
 import com.example.minimalphone.service.RemovalGuard
 
+/** Builds and holds the objects the whole app shares. Each one is created on first use. */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 

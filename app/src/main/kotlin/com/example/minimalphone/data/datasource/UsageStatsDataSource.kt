@@ -12,12 +12,14 @@ import com.example.minimalphone.domain.usecase.AggregateUsageUseCase
 import com.example.minimalphone.domain.usecase.UsageEventKind
 import com.example.minimalphone.domain.usecase.UsageEventRecord
 
+/** Reads screen time from Android's usage events. */
 class UsageStatsDataSource(private val context: Context) {
 
     private val usageStatsManager =
         context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
     private val aggregateUsage = AggregateUsageUseCase()
 
+    /** Whether the user has granted usage access in Android's settings. */
     fun hasUsageAccessPermission(): Boolean {
         val appOpsManager = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         val mode = appOpsManager.unsafeCheckOpNoThrow(
@@ -28,12 +30,14 @@ class UsageStatsDataSource(private val context: Context) {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
+    /** Opens Android's usage access page. */
     fun openUsageAccessSettings() {
         val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
     }
 
+    /** Totals for [trackedPackages] between two times. Slow for a full day, so call it off the main thread. */
     fun queryUsageEvents(
         startMillis: Long,
         endMillis: Long,

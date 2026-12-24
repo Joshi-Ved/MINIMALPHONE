@@ -38,6 +38,7 @@ private val iconCache = LruCache<String, ImageBitmap>(150)
 // Bright icons are designed to attract attention, so FocusLite shows them in grey.
 private val grayscale = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
+/** An app's icon in grey, loaded in the background. Stays empty if the app is not installed. */
 @Composable
 fun AppIcon(packageName: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current

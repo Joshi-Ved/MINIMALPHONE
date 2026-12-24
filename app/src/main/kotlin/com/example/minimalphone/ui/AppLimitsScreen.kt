@@ -33,6 +33,7 @@ import com.example.minimalphone.ui.state.AppUiState
 import com.example.minimalphone.util.formatMinutes
 import com.example.minimalphone.util.todayStamp
 
+/** Sets a daily limit per app. [onSetLimit] gets null minutes when a limit is removed. */
 @Composable
 fun AppLimitsScreen(state: AppUiState, onSetLimit: (String, Int?) -> Unit, onBack: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }

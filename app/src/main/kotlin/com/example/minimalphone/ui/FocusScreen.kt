@@ -38,6 +38,7 @@ import com.example.minimalphone.util.formatMinutes
 import com.example.minimalphone.viewmodel.Screen
 import java.time.ZoneId
 
+/** The Focus tab: plans a session, or shows the running one. */
 @Composable
 fun FocusScreen(
     state: AppUiState,
@@ -65,6 +66,7 @@ fun FocusScreen(
     }
 }
 
+/** A few words on which apps count as distracting, for use beside a setting. */
 fun distractingSummary(settings: FocusSettings): String = when (settings.blockMode) {
     AppBlockMode.BLOCK_SELECTED ->
         if (settings.blockedPackages.isEmpty()) "None chosen" else "${settings.blockedPackages.size} apps"

@@ -49,6 +49,7 @@ import com.example.minimalphone.util.formatDayAndTime
 import com.example.minimalphone.viewmodel.FocusViewModel
 import com.example.minimalphone.viewmodel.Screen
 
+/** Settings for the home screen: layout, background and gestures. */
 @Composable
 fun HomeSetupScreen(state: AppUiState, viewModel: FocusViewModel) {
     val home = state.settings.home
@@ -191,6 +192,7 @@ private fun HomeChoice(title: String, subtitle: String, selected: Boolean, enabl
     }
 }
 
+/** Swipes through the clocks, each showing the real time, and sets clock options. */
 @Composable
 fun ClockPickerScreen(home: HomeSettings, onUpdate: ((HomeSettings) -> HomeSettings) -> Unit, onBack: () -> Unit) {
     val styles = ClockStyle.entries
@@ -242,6 +244,7 @@ fun ClockPickerScreen(home: HomeSettings, onUpdate: ((HomeSettings) -> HomeSetti
     }
 }
 
+/** Chooses up to [HomeSettings.MAX_FAVOURITES] apps for the home screen. */
 @Composable
 fun FavouritesScreen(state: AppUiState, onUpdate: ((HomeSettings) -> HomeSettings) -> Unit, onBack: () -> Unit) {
     val installed = state.apps.map { it.packageName }.toSet()
@@ -274,6 +277,7 @@ fun FavouritesScreen(state: AppUiState, onUpdate: ((HomeSettings) -> HomeSetting
     }
 }
 
+/** Chooses the app a swipe opens. [onSelect] gets null for "Nothing". */
 @Composable
 fun SwipeAppScreen(
     title: String,

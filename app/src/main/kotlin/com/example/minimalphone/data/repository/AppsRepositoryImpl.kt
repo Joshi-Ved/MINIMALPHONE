@@ -6,6 +6,7 @@ import com.example.minimalphone.domain.repository.AppsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+/** [AppsRepository] on top of Android's package manager. */
 class AppsRepositoryImpl(
     private val installedAppsDataSource: InstalledAppsDataSource,
 ) : AppsRepository {

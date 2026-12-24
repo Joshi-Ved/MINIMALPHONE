@@ -32,6 +32,7 @@ import com.example.minimalphone.viewmodel.Screen
 // setContent { }.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** The app itself: hosts [AppNavigation], and opens the screen named in the intent, if any. */
 class MainActivity : ComponentActivity() {
 
     private val viewModel: FocusViewModel by viewModels()
@@ -67,6 +68,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_SCREEN = "extra_screen"
 
+        /** Returns an intent that opens the app on [screen], from any context. */
         fun intent(context: Context, screen: Screen): Intent =
             Intent(context, MainActivity::class.java)
                 .putExtra(EXTRA_SCREEN, screen.name)

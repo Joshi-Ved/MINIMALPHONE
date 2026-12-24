@@ -11,6 +11,7 @@ import com.example.minimalphone.util.todayStamp
 import com.example.minimalphone.viewmodel.FocusViewModel
 import com.example.minimalphone.viewmodel.Screen
 
+/** The Settings tab. */
 @Composable
 fun SettingsScreen(state: AppUiState, viewModel: FocusViewModel) {
     val settings = state.settings

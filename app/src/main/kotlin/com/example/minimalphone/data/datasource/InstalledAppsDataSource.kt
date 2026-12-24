@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
+/** Reads installed apps from Android, and notices when apps are installed, updated or removed. */
 class InstalledAppsDataSource(private val context: Context) {
 
     private val packageManager: PackageManager = context.packageManager
@@ -57,6 +58,7 @@ class InstalledAppsDataSource(private val context: Context) {
         }
     }
 
+    /** Packages that may never be blocked. Cached for a minute, or until an app changes. */
     suspend fun getEssentialPackages(): EssentialPackages {
         val generation = _generation.value
         val now = System.currentTimeMillis()
@@ -79,6 +81,7 @@ class InstalledAppsDataSource(private val context: Context) {
         ).distinct()
     }
 
+    /** The browser that opens web links, or null if there is none or the phone asks each time. */
     suspend fun defaultBrowser(): String? = withContext(Dispatchers.IO) {
         resolveDefault(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")))
     }

@@ -2,12 +2,15 @@ package com.example.minimalphone.domain.usecase
 
 import com.example.minimalphone.domain.model.UsageSnapshot
 
+/** The system events that matter for screen time. */
 enum class UsageEventKind { FOREGROUND, BACKGROUND, UNLOCK, SHUTDOWN }
 
+/** One system event. [packageName] only matters for the first two kinds. */
 data class UsageEventRecord(val kind: UsageEventKind, val packageName: String, val timeMillis: Long)
 
 /** Turns the raw system event stream for a time window into per-app totals. */
 class AggregateUsageUseCase {
+    /** Adds up [events], which must be oldest first. An app still open at the end counts until [endMillis]. */
     operator fun invoke(
         events: Sequence<UsageEventRecord>,
         startMillis: Long,

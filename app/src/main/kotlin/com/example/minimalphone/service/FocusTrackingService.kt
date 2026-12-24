@@ -29,6 +29,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/** Runs all day: records screen time, locks apps over their limit and announces focus session phases. */
 class FocusTrackingService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -234,6 +235,7 @@ class FocusTrackingService : Service() {
         private const val POLL_INTERVAL_MS = 15_000L
         private const val WAKE_LOCK_MARGIN_MS = 60_000L
 
+        /** Starts the service, or makes a running one check again now. Safe to call at any time. */
         fun start(context: Context) {
             try {
                 context.startForegroundService(Intent(context, FocusTrackingService::class.java))

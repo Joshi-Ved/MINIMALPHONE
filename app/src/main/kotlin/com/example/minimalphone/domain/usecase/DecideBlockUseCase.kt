@@ -15,6 +15,7 @@ import java.time.ZoneId
  * essential apps (dialer, launcher, system settings) beforehand.
  */
 class DecideBlockUseCase {
+    /** Returns the strictest rule that blocks [packageName] at [now], or null if it may be used. */
     operator fun invoke(
         settings: FocusSettings,
         packageName: String,
@@ -49,6 +50,7 @@ class DecideBlockUseCase {
     }
 
     companion object {
+        /** Whether [packageName] has a daily limit of its own and has reached it. */
         fun hasUsedUpLimit(settings: FocusSettings, packageName: String, usage: UsageSnapshot): Boolean {
             val limit = settings.appLimits[packageName] ?: return false
             return usage.minutesFor(packageName) >= limit

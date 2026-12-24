@@ -17,6 +17,7 @@ fun currentStreak(history: List<DailyRecord>, today: LocalDate): Int {
     return streak
 }
 
+/** The longest run of finished days under the limit, on any dates before [today]. */
 fun bestStreak(history: List<DailyRecord>, today: LocalDate): Int {
     var best = 0
     var run = 0

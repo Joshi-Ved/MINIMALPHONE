@@ -21,21 +21,28 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** What the home screen can say about today's screen time. */
 sealed interface HomeUsage {
+    /** Not read yet. */
     data object Loading : HomeUsage
+    /** The user has not granted usage access. */
     data object NoAccess : HomeUsage
+    /** Screen time today, in whole [minutes]. */
     data class Ready(val minutes: Int) : HomeUsage
 }
 
+/** Everything the home screen draws. [favourites] holds installed apps only. */
 data class HomeUiState(
     val settings: FocusSettings,
     val apps: List<InstalledApp>,
     val favourites: List<InstalledApp>,
     val usage: HomeUsage,
 ) {
+    /** Whether [packageName] is locked for today. */
     fun isLocked(packageName: String) = settings.isLockedOn(todayStamp(), packageName)
 }
 
+/** State and actions of the home screen. */
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val container = application.appContainer
@@ -62,6 +69,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         FocusTrackingService.start(application)
     }
 
+    /** Reads today's screen time again. */
     suspend fun refreshUsage() {
         val repository = container.usageRepository
         usage.value = if (repository.hasUsageAccessPermission()) {
@@ -78,6 +86,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Searches Google for [query] in the default browser, unless that browser is blocked right now. */
     fun searchWeb(query: String) {
         val context = getApplication<Application>()
         viewModelScope.launch {

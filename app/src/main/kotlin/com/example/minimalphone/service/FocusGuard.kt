@@ -43,6 +43,7 @@ class FocusGuard(
         return Verdict(block, millisUntilNextCheck(settings, usage, packageName))
     }
 
+    /** A blocked website: the app it belongs to, the address that was open, and the rule that blocked it. */
     data class SiteBlock(val packageName: String, val host: String, val reason: BlockReason)
 
     /** Blocks an app's website whenever the app is blocked, even if it has been uninstalled. */

@@ -43,6 +43,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** The Stats tab: the last seven days, streaks and the most used apps. Calls [onLoadWeek] once a day. */
 @Composable
 fun StatsScreen(state: AppUiState, onLoadWeek: suspend () -> Unit, onOpenUsageAccess: () -> Unit) {
     val today = LocalDate.now()

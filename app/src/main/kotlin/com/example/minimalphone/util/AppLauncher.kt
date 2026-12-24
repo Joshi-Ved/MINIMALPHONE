@@ -22,6 +22,7 @@ fun Context.searchGoogle(query: String, browser: String?): Boolean {
     return openWebPage(url.toString(), browser)
 }
 
+/** Opens [url] in [browser], or in the default app if that is null. Returns false if nothing can open it. */
 fun Context.openWebPage(url: String, browser: String?): Boolean {
     return try {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(browser).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -31,6 +32,7 @@ fun Context.openWebPage(url: String, browser: String?): Boolean {
     }
 }
 
+/** Shows the phone's home screen, whichever launcher that is. */
 fun Context.goHome() {
     startActivity(
         Intent(Intent.ACTION_MAIN)

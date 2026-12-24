@@ -19,6 +19,7 @@ object ScreenReader {
         "com.duckduckgo.mobile.android" to "com.duckduckgo.mobile.android:id/omnibarTextInput",
     )
 
+    /** Whether the address bar of [packageName] can be read. Other browsers get round website blocks. */
     fun isBrowser(packageName: String): Boolean = packageName in addressBars
 
     /** The address being shown, or null if it is hidden or still being typed. */
@@ -30,6 +31,7 @@ object ScreenReader {
             ?.text?.toString()
     }
 
+    /** All visible text under [root], from the top level down, looking at no more than [MAX_NODES] views. */
     fun texts(root: AccessibilityNodeInfo): List<String> {
         val texts = mutableListOf<String>()
         val queue = ArrayDeque(listOf(root))

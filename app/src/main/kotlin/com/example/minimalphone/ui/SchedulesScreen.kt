@@ -48,6 +48,7 @@ private val EveryDay = DayOfWeek.entries.toSet()
 private fun newSchedule(name: String, start: Int, end: Int, days: Set<DayOfWeek>) =
     FocusSchedule(UUID.randomUUID().toString(), name, start, end, days)
 
+/** Lists, adds, edits and deletes the weekly blocking times. */
 @Composable
 fun SchedulesScreen(
     settings: FocusSettings,

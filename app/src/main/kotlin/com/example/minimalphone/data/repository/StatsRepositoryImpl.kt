@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 
+/** [StatsRepository] on top of the history file, filling gaps from Android's own usage events. */
 class StatsRepositoryImpl(
     private val historyDataSource: HistoryDataSource,
     private val usageRepository: UsageRepository,

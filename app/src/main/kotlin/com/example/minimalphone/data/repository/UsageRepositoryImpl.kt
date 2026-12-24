@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
+/** [UsageRepository] on top of Android's usage events, counting only apps with a launcher icon. */
 class UsageRepositoryImpl(
     private val usageStatsDataSource: UsageStatsDataSource,
     private val installedAppsDataSource: InstalledAppsDataSource,

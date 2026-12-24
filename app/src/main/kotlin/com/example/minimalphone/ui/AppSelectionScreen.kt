@@ -26,6 +26,7 @@ import com.example.minimalphone.ui.components.AppRow
 import com.example.minimalphone.ui.components.SearchField
 import com.example.minimalphone.ui.components.SubScreen
 
+/** Chooses the distracting apps, as a list to block or a list to allow. */
 @Composable
 fun AppSelectionScreen(
     apps: List<InstalledApp>,

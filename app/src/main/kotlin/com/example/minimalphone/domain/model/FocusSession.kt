@@ -17,6 +17,7 @@ data class FocusSession(
     val endsAtMillis: Long
         get() = startedAtMillis + rounds * focusMillis + (rounds - 1) * breakMillis
 
+    /** The phase at [nowMillis]. A time before the start counts as the start. */
     fun phaseAt(nowMillis: Long): SessionPhase {
         if (nowMillis >= endsAtMillis) return SessionPhase(PhaseKind.DONE, rounds, 0L, focusMillis)
 
@@ -37,8 +38,10 @@ data class FocusSession(
     }
 }
 
+/** What a session is doing: blocking, resting, or finished. */
 enum class PhaseKind { FOCUS, BREAK, DONE }
 
+/** One stretch of a session. [round] counts from 1. */
 data class SessionPhase(
     val kind: PhaseKind,
     val round: Int,

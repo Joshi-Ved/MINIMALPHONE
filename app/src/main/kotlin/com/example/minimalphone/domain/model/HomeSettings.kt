@@ -1,5 +1,6 @@
 package com.example.minimalphone.domain.model
 
+/** The clocks to choose from. The names are saved, so renaming one resets it for existing users. */
 enum class ClockStyle(val label: String, val description: String) {
     DIGITAL_THIN("Thin", "Large, light digits"),
     DIGITAL_STACKED("Stacked", "Bold hours over light minutes"),
@@ -11,6 +12,7 @@ enum class ClockStyle(val label: String, val description: String) {
     DOT_MATRIX("Dot matrix", "Retro LED dot grid"),
 }
 
+/** How the home screen looks and what its gestures do. */
 data class HomeSettings(
     val clockStyle: ClockStyle = ClockStyle.DIGITAL_THIN,
     val use24Hour: Boolean = true,

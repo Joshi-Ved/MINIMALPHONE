@@ -12,6 +12,7 @@ data class FocusSchedule(
     val days: Set<DayOfWeek>,
     val enabled: Boolean = true,
 ) {
+    /** Whether this schedule blocks at [now]. The start minute is included and the end minute is not. */
     fun isActiveAt(now: LocalDateTime): Boolean {
         if (!enabled) return false
         val minute = now.hour * 60 + now.minute
@@ -24,6 +25,7 @@ data class FocusSchedule(
             (today.minus(1) in days && minute < endMinute)
     }
 
+    /** One line of text for storage. [decode] reads it back. */
     fun encode(): String = listOf(
         id,
         startMinute,
@@ -35,6 +37,7 @@ data class FocusSchedule(
 
     companion object {
         // The name goes last, and the split is limited, so a name may itself contain "|".
+        /** Reads a line written by [encode], or returns null if it is damaged. */
         fun decode(text: String): FocusSchedule? = runCatching {
             val (id, start, end, days, rest) = text.split("|", limit = 5)
             val (enabled, name) = rest.split("|", limit = 2)

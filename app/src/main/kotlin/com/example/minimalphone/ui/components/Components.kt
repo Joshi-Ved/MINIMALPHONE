@@ -96,6 +96,7 @@ private fun RowText(title: String, subtitle: String?, modifier: Modifier = Modif
     }
 }
 
+/** A row that opens something, with an optional second line and a current [value] at the end. */
 @Composable
 fun LinkRow(title: String, onClick: () -> Unit, subtitle: String? = null, value: String? = null) {
     Row(
@@ -114,6 +115,7 @@ fun LinkRow(title: String, onClick: () -> Unit, subtitle: String? = null, value:
     }
 }
 
+/** A row that turns something on or off. The whole row can be tapped. */
 @Composable
 fun SwitchRow(
     title: String,
@@ -135,6 +137,7 @@ fun SwitchRow(
     }
 }
 
+/** A search box with a clear button. [onSearch] runs when the keyboard's search key is pressed. */
 @Composable
 fun SearchField(
     query: String,

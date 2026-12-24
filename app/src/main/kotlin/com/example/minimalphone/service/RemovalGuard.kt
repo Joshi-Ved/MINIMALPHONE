@@ -38,6 +38,7 @@ class RemovalGuard(
     /** System screens worth watching for as long as they are open. */
     fun isWatched(packageName: String): Boolean = sourceOf(packageName) != null
 
+    /** Whether there is anything to guard: an app is locked today and the user has not turned this off. */
     suspend fun isOn(): Boolean {
         val settings = settingsRepository.observeSettings().first()
         return settings.protectLocks && settings.hasLocksOn(todayStamp())

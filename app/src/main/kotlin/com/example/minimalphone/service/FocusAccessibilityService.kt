@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** Sees which app opens, and covers it when a rule blocks it. Also guards locks and the first home day. */
 class FocusAccessibilityService : AccessibilityService() {
 
     // Events and state stay on the main thread; the repositories move slow work off it.
@@ -198,6 +199,7 @@ class FocusAccessibilityService : AccessibilityService() {
         /** Turns the screen off. Returns false if the accessibility service is not running. */
         fun lockScreen(): Boolean = instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) ?: false
 
+        /** Whether the user has turned this service on in Android's accessibility settings. */
         fun isEnabled(context: Context): Boolean {
             val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
             return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)

@@ -126,11 +126,13 @@ class BlockActivity : ComponentActivity() {
         private const val EXTRA_HOST = "host"
         private const val EXTRA_BROWSER = "browser"
 
+        /** Returns an intent that covers a blocked website open in [browser]. */
         fun siteIntent(context: Context, site: FocusGuard.SiteBlock, browser: String): Intent =
             intent(context, site.packageName, site.reason)
                 .putExtra(EXTRA_HOST, site.host.removePrefix("www.").removePrefix("m."))
                 .putExtra(EXTRA_BROWSER, browser)
 
+        /** Returns an intent that covers [packageName] and shows [reason]. */
         fun intent(context: Context, packageName: String, reason: BlockReason): Intent =
             Intent(context, BlockActivity::class.java)
                 .putExtra(EXTRA_PACKAGE, packageName)

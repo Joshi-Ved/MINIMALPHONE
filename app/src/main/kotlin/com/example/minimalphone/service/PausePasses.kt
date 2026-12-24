@@ -9,10 +9,12 @@ import java.util.concurrent.ConcurrentHashMap
 class PausePasses(private val now: () -> Long = System::currentTimeMillis) {
     private val lastUsedAt = ConcurrentHashMap<String, Long>()
 
+    /** Lets [packageName] open without a pause from now on, until its pass lapses. */
     fun grant(packageName: String) {
         lastUsedAt[packageName] = now()
     }
 
+    /** Whether [packageName] may open without a pause. */
     fun isValid(packageName: String): Boolean {
         val usedAt = lastUsedAt[packageName] ?: return false
         return now() - usedAt in 0..GRACE_MILLIS

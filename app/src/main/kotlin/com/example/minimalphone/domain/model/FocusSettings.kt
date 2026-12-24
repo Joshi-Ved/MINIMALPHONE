@@ -1,5 +1,6 @@
 package com.example.minimalphone.domain.model
 
+/** Everything the user has chosen, plus today's locks and any running session. */
 data class FocusSettings(
     val dailyLimitMinutes: Int = 120,
     val lockModeEnabled: Boolean = true,
@@ -22,8 +23,10 @@ data class FocusSettings(
     /** When FocusLite became the home screen, or null if it is not. */
     val homeSinceMillis: Long? = null,
 ) {
+    /** Whether any app is locked on [day], a date such as "2026-01-31". */
     fun hasLocksOn(day: String): Boolean = lockedDay == day && lockedPackages.isNotEmpty()
 
+    /** Whether [packageName] is locked on [day], a date such as "2026-01-31". */
     fun isLockedOn(day: String, packageName: String): Boolean =
         lockedDay == day && packageName in lockedPackages
 

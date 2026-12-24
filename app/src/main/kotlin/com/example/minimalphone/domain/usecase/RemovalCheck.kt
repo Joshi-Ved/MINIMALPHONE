@@ -11,6 +11,7 @@ class RemovalCheck(
     private val uninstallWord: String,
     private val forceStopWord: String,
 ) {
+    /** The kind of system app a screen belongs to, which decides how strictly its text is matched. */
     enum class Source { INSTALLER, SETTINGS, OTHER }
 
     /**

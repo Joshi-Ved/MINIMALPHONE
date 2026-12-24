@@ -75,6 +75,7 @@ private val DarkColorScheme = darkColorScheme(
     outlineVariant = CharcoalGray,
 )
 
+/** FocusLite's black, white and grey look. [clearStatusBar] lets the wallpaper show behind the status bar. */
 @Composable
 fun FocusLiteTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

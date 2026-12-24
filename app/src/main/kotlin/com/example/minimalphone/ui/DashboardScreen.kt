@@ -69,6 +69,7 @@ import java.time.LocalDate
 // actually read the changed data.  Everything else stays untouched.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** The Today tab: what is left to set up, today's screen time and the most used apps. */
 @Composable
 fun DashboardScreen(state: AppUiState, viewModel: FocusViewModel) {
     TabScreen("Today") {
@@ -122,6 +123,7 @@ private fun UsageRing(state: AppUiState) {
     }
 }
 
+/** A number with a label under it. */
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {

@@ -65,6 +65,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** The launcher: clock, time left today, favourites, gestures and the searchable list of all apps. */
 @Composable
 fun HomeScreen(
     state: HomeUiState,

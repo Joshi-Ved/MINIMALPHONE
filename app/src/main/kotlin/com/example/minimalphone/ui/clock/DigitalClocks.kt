@@ -22,10 +22,12 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/** A digital clock in large, light digits on one line. */
 @Composable
 fun ThinClock(text: ClockText, showSeconds: Boolean) =
     LineClock(text, showSeconds, FontFamily.SansSerif, FontWeight.Thin)
 
+/** A digital clock in evenly spaced digits on one line. */
 @Composable
 fun MonoClock(text: ClockText, showSeconds: Boolean) =
     LineClock(text, showSeconds, FontFamily.Monospace, FontWeight.Normal)
@@ -43,6 +45,7 @@ private fun LineClock(text: ClockText, showSeconds: Boolean, family: FontFamily,
     }
 }
 
+/** A digital clock with bold hours above light minutes. */
 @Composable
 fun StackedClock(text: ClockText, showSeconds: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -53,6 +56,7 @@ fun StackedClock(text: ClockText, showSeconds: Boolean) {
     }
 }
 
+/** A digital clock drawn as a grid of lit and unlit dots, using [DotFont]. */
 @Composable
 fun DotMatrixClock(text: ClockText, showSeconds: Boolean) {
     val lit = MaterialTheme.colorScheme.onBackground

@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 
 private const val REFRESH_MILLIS = 15_000L
 
+/** Shows the current screen with the tab bar, and refreshes the data while the app is open. */
 @Composable
 fun AppNavigation(viewModel: FocusViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()

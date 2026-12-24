@@ -25,6 +25,7 @@ private fun hourAngle(time: LocalTime) = (time.hour % 12 + time.minute / 60f) * 
 private fun minuteAngle(time: LocalTime) = time.minute * 6f
 private fun secondAngle(time: LocalTime) = time.second * 6f
 
+/** An analog clock with nothing but its hands. */
 @Composable
 fun HandsClock(time: LocalTime, showSeconds: Boolean) {
     val ink = MaterialTheme.colorScheme.onBackground
@@ -37,6 +38,7 @@ fun HandsClock(time: LocalTime, showSeconds: Boolean) {
     }
 }
 
+/** An analog clock with minute marks and slim hands. */
 @Composable
 fun TicksClock(time: LocalTime, showSeconds: Boolean) {
     val ink = MaterialTheme.colorScheme.onBackground
@@ -53,6 +55,7 @@ fun TicksClock(time: LocalTime, showSeconds: Boolean) {
     }
 }
 
+/** An analog station clock. Its second hand sweeps, redrawing every frame while it is visible. */
 @Composable
 fun SwissClock(time: LocalTime, showSeconds: Boolean) {
     val ink = MaterialTheme.colorScheme.onBackground

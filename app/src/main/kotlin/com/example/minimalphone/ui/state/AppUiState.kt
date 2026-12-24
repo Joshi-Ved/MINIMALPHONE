@@ -14,6 +14,7 @@ data class SetupStatus(
     val defaultHome: Boolean = true,
 )
 
+/** Everything the app's own screens draw. */
 data class AppUiState(
     val screen: Screen = Screen.TODAY,
     val settings: FocusSettings = FocusSettings(),
@@ -28,6 +29,7 @@ data class AppUiState(
     /** Null while loading. */
     val weekByPackage: Map<String, Long>? = null,
 ) {
+    /** The name of an app, or its package name if it is no longer installed. */
     fun labelOf(packageName: String): String =
         apps.firstOrNull { it.packageName == packageName }?.label ?: packageName
 }

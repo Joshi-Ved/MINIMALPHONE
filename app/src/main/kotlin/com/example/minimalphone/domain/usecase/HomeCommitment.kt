@@ -7,5 +7,6 @@ object HomeCommitment {
     /** [since] is when FocusLite became the home screen, or null if it is not. */
     fun isActive(since: Long?, now: Long): Boolean = since != null && now - since in 0 until DAY_MILLIS
 
+    /** When the first day that began at [since] is over. */
     fun endsAt(since: Long): Long = since + DAY_MILLIS
 }

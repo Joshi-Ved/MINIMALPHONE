@@ -23,6 +23,7 @@ import com.example.minimalphone.domain.model.HomeSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+/** Every setting, kept in one DataStore file on the phone. Writes throw an IOException if the disk is full. */
 class SettingsDataSource(private val context: Context) {
 
     private val dataStore = PreferenceDataStoreFactory.create(
@@ -65,6 +66,7 @@ class SettingsDataSource(private val context: Context) {
         val SHOW_WALLPAPER = booleanPreferencesKey("show_wallpaper")
     }
 
+    /** The current settings, and again after each change. Missing or unreadable values become their defaults. */
     fun observeSettings(): Flow<FocusSettings> {
         return dataStore.data.map { preferences ->
             FocusSettings(
@@ -136,6 +138,7 @@ class SettingsDataSource(private val context: Context) {
         }
     }
 
+    /** Adds [packages] to the apps locked on [today]. Locks from any other day are dropped. */
     suspend fun lockPackages(packages: Set<String>, today: String) {
         dataStore.edit { preferences ->
             preferences[Keys.LOCKED_PACKAGES] = lockedOn(preferences, today) + packages
@@ -153,20 +156,24 @@ class SettingsDataSource(private val context: Context) {
         }
     }
 
+    /** Saves when FocusLite became the home screen, or null if it is not. */
     suspend fun setHomeSince(millis: Long?) {
         dataStore.edit { preferences -> preferences.put(Keys.HOME_SINCE, millis) }
     }
 
+    /** Turns the breathing pause before distracting apps on or off. */
     suspend fun setPauseEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[Keys.PAUSE_ENABLED] = enabled
         }
     }
 
+    /** Adds [schedule], or replaces the one with the same id. */
     suspend fun saveSchedule(schedule: FocusSchedule) = editSchedules { all ->
         all.filterNot { it.id == schedule.id } + schedule
     }
 
+    /** Removes the schedule with this [id], if there is one. */
     suspend fun deleteSchedule(id: String) = editSchedules { all -> all.filterNot { it.id == id } }
 
     private suspend fun editSchedules(transform: (List<FocusSchedule>) -> List<FocusSchedule>) {
@@ -175,6 +182,7 @@ class SettingsDataSource(private val context: Context) {
         }
     }
 
+    /** Saves the running session, or removes it when [session] is null. */
     suspend fun setFocusSession(session: FocusSession?) {
         dataStore.edit { preferences ->
             preferences.put(Keys.SESSION_STARTED_AT, session?.startedAtMillis)
@@ -184,6 +192,7 @@ class SettingsDataSource(private val context: Context) {
         }
     }
 
+    /** Changes the home settings in one step, so changes made at the same moment are not lost. */
     suspend fun updateHome(transform: (HomeSettings) -> HomeSettings) {
         dataStore.edit { preferences ->
             val home = transform(readHome(preferences))
@@ -203,48 +212,56 @@ class SettingsDataSource(private val context: Context) {
         if (value == null) remove(key) else set(key, value)
     }
 
+    /** Saves the daily limit for all apps together, in minutes. */
     suspend fun updateDailyLimit(minutes: Int) {
         dataStore.edit { preferences ->
             preferences[Keys.DAILY_LIMIT_MINUTES] = minutes
         }
     }
 
+    /** Turns blocking at the daily limit on or off. */
     suspend fun setLockModeEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[Keys.LOCK_MODE_ENABLED] = enabled
         }
     }
 
+    /** Turns "always block distracting apps" on or off. */
     suspend fun setPremiumEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[Keys.PREMIUM_ENABLED] = enabled
         }
     }
 
+    /** Chooses whether the ticked apps are the blocked ones or the only allowed ones. */
     suspend fun setBlockMode(mode: AppBlockMode) {
         dataStore.edit { preferences ->
             preferences[Keys.BLOCK_MODE] = mode.name
         }
     }
 
+    /** Replaces the list used by [AppBlockMode.BLOCK_SELECTED]. */
     suspend fun setBlockedPackages(packages: Set<String>) {
         dataStore.edit { preferences ->
             preferences[Keys.BLOCKED_PACKAGES] = packages
         }
     }
 
+    /** Replaces the list used by [AppBlockMode.ALLOW_ONLY_WHITELIST]. */
     suspend fun setAllowedPackages(packages: Set<String>) {
         dataStore.edit { preferences ->
             preferences[Keys.ALLOWED_PACKAGES] = packages
         }
     }
 
+    /** Saves the day the midnight alarm last ran. Nothing reads this yet. */
     suspend fun setDailyResetStamp(dateStamp: String) {
         dataStore.edit { preferences ->
             preferences[Keys.LAST_RESET_DATE] = dateStamp
         }
     }
 
+    /** Forgets the day saved by [setDailyResetStamp]. */
     suspend fun clearDailyResetStamp() {
         dataStore.edit { preferences ->
             preferences[Keys.LAST_RESET_DATE] = ""

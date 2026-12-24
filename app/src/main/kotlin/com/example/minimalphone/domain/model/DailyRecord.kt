@@ -11,9 +11,11 @@ data class DailyRecord(
 ) {
     val withinLimit: Boolean get() = limitMinutes != null && minutes < limitMinutes
 
+    /** One line of text for storage. [decode] reads it back. */
     fun encode(): String = "$date,$minutes,$unlocks,${limitMinutes ?: ""}"
 
     companion object {
+        /** Reads a line written by [encode], or returns null if it is damaged. */
         fun decode(text: String): DailyRecord? = runCatching {
             val (date, minutes, unlocks, limit) = text.split(",")
             DailyRecord(LocalDate.parse(date), minutes.toInt(), unlocks.toInt(), limit.toIntOrNull())

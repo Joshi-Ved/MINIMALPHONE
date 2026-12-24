@@ -64,6 +64,7 @@ private fun CenteredScreen(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/** Says why an app, or the website [host], is blocked. [onNewTab] adds a way out for browsers. */
 @Composable
 fun BlockedScreen(
     appName: String,
@@ -145,6 +146,7 @@ private fun focusFooter(settings: FocusSettings, now: LocalDateTime): String {
     return if (phase?.kind == PhaseKind.FOCUS) "${formatCountdown(phase.remainingMillis)} left" else "This round is over"
 }
 
+/** Asks for ten seconds of patience before [onOpen] can be chosen. */
 @Composable
 fun PauseScreen(appName: String, onOpen: () -> Unit, onLeave: () -> Unit) {
     var secondsLeft by rememberSaveable { mutableIntStateOf(PAUSE_SECONDS) }

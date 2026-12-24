@@ -9,6 +9,7 @@ import com.example.minimalphone.domain.repository.SettingsRepository
 import com.example.minimalphone.util.todayStamp
 import kotlinx.coroutines.flow.first
 
+/** [SettingsRepository] on top of DataStore. Raises limits below one minute to one minute. */
 class SettingsRepositoryImpl(
     private val settingsDataSource: SettingsDataSource,
 ) : SettingsRepository {

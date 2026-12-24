@@ -23,10 +23,12 @@ class HistoryDataSource(context: Context) {
 
     private val recordsKey = stringSetPreferencesKey("daily_records")
 
+    /** All saved days, oldest first, again after every save. Entries that cannot be read are left out. */
     fun observe(): Flow<List<DailyRecord>> = dataStore.data.map { preferences ->
         preferences[recordsKey].orEmpty().mapNotNull(DailyRecord::decode).sortedBy { it.date }
     }
 
+    /** Replaces the whole history with [records], keeping only the latest [MAX_DAYS]. */
     suspend fun save(records: List<DailyRecord>) {
         dataStore.edit { preferences ->
             preferences[recordsKey] = records.sortedBy { it.date }.takeLast(MAX_DAYS).map { it.encode() }.toSet()

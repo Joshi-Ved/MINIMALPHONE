@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 /** Tracks when FocusLite became the home screen, so it can stay for its first full day. */
 class HomeKeeper(private val context: Context, private val settingsRepository: SettingsRepository) {
 
+    /** Whether FocusLite is the phone's chosen home screen right now. */
     fun isDefaultHome(): Boolean {
         val roles = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
         return roles.isRoleAvailable(RoleManager.ROLE_HOME) && roles.isRoleHeld(RoleManager.ROLE_HOME)

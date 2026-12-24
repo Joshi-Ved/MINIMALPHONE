@@ -31,11 +31,13 @@ fun rememberCurrentTime(everySecond: Boolean): LocalDateTime {
     return time
 }
 
+/** The time as text to draw. [period] is AM or PM, and null for 24-hour time. */
 data class ClockText(val hour: String, val minute: String, val second: String, val period: String?) {
     /** Always two digits, for styles that draw a fixed number of cells. */
     val paddedHour: String get() = hour.padStart(2, '0')
 }
 
+/** Splits [time] into the parts a digital clock draws. */
 fun clockTextOf(time: LocalTime, use24Hour: Boolean): ClockText {
     fun twoDigits(value: Int) = "%02d".format(Locale.ROOT, value)
     return ClockText(

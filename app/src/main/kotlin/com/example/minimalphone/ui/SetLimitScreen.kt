@@ -25,6 +25,7 @@ import com.example.minimalphone.ui.components.SubScreen
 import com.example.minimalphone.util.formatMinutes
 import kotlin.math.roundToInt
 
+/** Sets the daily limit for all apps together. */
 @Composable
 fun SetLimitScreen(
     currentLimitMinutes: Int,
