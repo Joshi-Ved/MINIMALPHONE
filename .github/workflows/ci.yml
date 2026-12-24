@@ -1,0 +1,166 @@
+# Every push and pull request: check, test, build. A tag such as v1.2.0 also releases:
+# a pre-release first (staging), then the same file as the full release once someone approves it.
+#
+# One-time setup, under the repository's Settings:
+#   Environments > "staging":     secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+#   Environments > "production":  add required reviewers. Without them, production does NOT wait.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push makes an older check pointless, but a release must never stop halfway.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  lint:
+    name: Lint and type-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Lint in this version of the Android Gradle plugin crashes on JDK 25.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "21" }
+      # Caches dependencies, the Gradle distribution and build outputs. Only main writes to the cache.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Type-check app and test code
+        run: bash ./gradlew compileDebugKotlin compileDebugUnitTestKotlin compileDebugAndroidTestKotlin --build-cache
+      - name: Android lint
+        run: bash ./gradlew lintDebug --build-cache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.*
+          retention-days: 14
+
+  unit-test:
+    name: Unit tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Test, report coverage, and fail below 80% of lines
+        run: bash ./gradlew testDebugUnitTest koverHtmlReportDebug koverXmlReportDebug koverVerifyDebug -PtestForks=2 --build-cache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-and-coverage-reports
+          path: |
+            app/build/reports/tests/
+            app/build/reports/kover/
+          retention-days: 14
+
+  build:
+    name: Build
+    needs: [lint, unit-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Build the debug app and the shrunk, unsigned release app
+        run: bash ./gradlew assembleDebug assembleRelease --build-cache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apks-${{ github.sha }}
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  integration-test:
+    name: Emulator tests (API ${{ matrix.api-level }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [29, 35] # The oldest supported version and the targeted one.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash ./gradlew connectedDebugAndroidTest --build-cache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: emulator-report-api-${{ matrix.api-level }}
+          path: app/build/reports/androidTests/
+          retention-days: 14
+
+  deploy-staging:
+    name: Staging (pre-release)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: integration-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: staging
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "21" }
+      # The signing key is present here, so nothing from a cache may take part in this build.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with: { cache-disabled: true }
+      - name: Build the signed app
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "::error::Add the signing secrets to the staging environment."; exit 1; }
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          bash ./gradlew assembleRelease -PappVersionName="${GITHUB_REF_NAME#v}" -PappVersionCode="$GITHUB_RUN_NUMBER"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/focuslite-$GITHUB_REF_NAME.apk"
+          cp app/build/outputs/mapping/release/mapping.txt "dist/mapping-$GITHUB_REF_NAME.txt"
+          cd dist && sha256sum -- * > SHA256SUMS
+      - name: Publish as a pre-release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease --generate-notes
+
+  deploy-production:
+    name: Production (full release)
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production # Waits here for a reviewer.
+    permissions:
+      contents: write
+    steps:
+      # Nothing is rebuilt: the file people tested is the file that ships.
+      - name: Turn the tested pre-release into the full release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
