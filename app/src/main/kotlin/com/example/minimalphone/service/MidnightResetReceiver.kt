@@ -3,7 +3,7 @@ package com.example.minimalphone.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.example.minimalphone.FocusLiteApplication
+import com.example.minimalphone.appContainer
 import com.example.minimalphone.util.todayStamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,12 +12,17 @@ import kotlinx.coroutines.launch
 class MidnightResetReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val appContext = context.applicationContext
-        val container = (appContext as FocusLiteApplication).appContainer
 
+        // Keeps the process alive until the write is finished.
+        val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            container.settingsRepository.setDailyResetStamp(todayStamp())
+            try {
+                appContext.appContainer.settingsRepository.setDailyResetStamp(todayStamp())
+            } finally {
+                pendingResult.finish()
+            }
         }
 
-        appContext.startForegroundService(Intent(appContext, FocusTrackingService::class.java))
+        FocusTrackingService.start(appContext)
     }
 }

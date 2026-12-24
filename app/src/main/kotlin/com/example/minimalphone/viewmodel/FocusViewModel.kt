@@ -3,235 +3,204 @@ package com.example.minimalphone.viewmodel
 import android.app.Application
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.minimalphone.FocusLiteApplication
+import com.example.minimalphone.appContainer
 import com.example.minimalphone.domain.model.AppBlockMode
-import com.example.minimalphone.domain.model.FocusSettings
-import com.example.minimalphone.domain.model.InstalledApp
-import com.example.minimalphone.domain.usecase.ShouldBlockPackageUseCase
+import com.example.minimalphone.domain.model.FocusSchedule
+import com.example.minimalphone.domain.model.FocusSession
+import com.example.minimalphone.domain.model.HomeSettings
+import com.example.minimalphone.service.FocusAccessibilityService
 import com.example.minimalphone.service.FocusTrackingService
-import com.example.minimalphone.ui.state.DashboardUiState
-import com.example.minimalphone.util.todayStamp
+import com.example.minimalphone.ui.state.AppUiState
+import com.example.minimalphone.ui.state.SetupStatus
+import com.example.minimalphone.util.setPlainWallpaper
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class Screen {
-    DASHBOARD,
-    SET_LIMIT,
-    APP_SELECTION,
+    // Tabs
+    TODAY,
+    FOCUS,
+    STATS,
     SETTINGS,
-    LOCK,
-}
 
-data class AppUiState(
-    val currentScreen: Screen = Screen.DASHBOARD,
-    val dashboardState: DashboardUiState = DashboardUiState.Loading,
-    val settings: FocusSettings = FocusSettings(),
-    val apps: List<InstalledApp> = emptyList(),
-)
+    // Opened from a tab
+    SET_LIMIT,
+    APP_LIMITS,
+    BLOCK_LIST,
+    SCHEDULES,
+    HOME_SETUP,
+    HOME_SWITCH,
+    CLOCK,
+    FAVOURITES,
+    SWIPE_LEFT,
+    SWIPE_RIGHT;
+
+    val isTab: Boolean get() = ordinal <= SETTINGS.ordinal
+}
 
 class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val container = (application as FocusLiteApplication).appContainer
+    private val container = application.appContainer
     private val settingsRepository = container.settingsRepository
     private val usageRepository = container.usageRepository
     private val appsRepository = container.appsRepository
-    private val shouldBlockPackage = ShouldBlockPackageUseCase()
-
-    private val settingsFlow = settingsRepository.observeSettings()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, FocusSettings())
-
-    private val _dashboardState = MutableStateFlow<DashboardUiState>(DashboardUiState.Loading)
-    private val _currentScreen = MutableStateFlow(Screen.DASHBOARD)
-    private val _apps = MutableStateFlow<List<InstalledApp>>(emptyList())
 
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
-    private var trackingJob: Job? = null
+    private val backStack = ArrayDeque(listOf(Screen.TODAY))
 
     init {
         viewModelScope.launch {
-            settingsFlow.collect { settings ->
-                _uiState.update { current ->
-                    current.copy(settings = settings)
-                }
+            settingsRepository.observeSettings().collect { settings ->
+                _uiState.update { it.copy(settings = settings) }
             }
         }
-
         viewModelScope.launch {
-            _dashboardState.collect { dashboard ->
-                _uiState.update { current ->
-                    current.copy(dashboardState = dashboard)
-                }
+            appsRepository.observeLaunchableApps().collect { apps ->
+                val blockable = appsRepository.getBlockableApps()
+                _uiState.update { it.copy(apps = apps, blockableApps = blockable) }
             }
         }
-
         viewModelScope.launch {
-            _currentScreen.collect { screen ->
-                _uiState.update { current ->
-                    current.copy(currentScreen = screen)
-                }
+            container.statsRepository.observeHistory().collect { history ->
+                _uiState.update { it.copy(history = history) }
             }
         }
-
         viewModelScope.launch {
-            _apps.collect { apps ->
-                _uiState.update { current ->
-                    current.copy(apps = apps)
-                }
-            }
+            val suggested = appsRepository.suggestFavourites()
+            _uiState.update { it.copy(suggestedFavourites = suggested) }
         }
-
-        loadApps()
-        startTracking()
         startTrackingService()
     }
 
-    fun onScreenRequested(screen: Screen) {
-        _currentScreen.value = screen
+    /** Tabs replace whatever is open; other screens open on top and come back here. */
+    fun open(screen: Screen) {
+        if (screen.isTab) backStack.clear()
+        if (backStack.lastOrNull() != screen) backStack.addLast(screen)
+        showTopScreen()
     }
 
-    fun openUsageAccessSettings() {
-        usageRepository.openUsageAccessSettings()
+    fun back() {
+        if (backStack.size > 1) backStack.removeLast() else backStack[0] = Screen.TODAY
+        showTopScreen()
     }
 
-    fun openAccessibilitySettings() {
-        val context = getApplication<Application>().applicationContext
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+    private fun showTopScreen() = _uiState.update { it.copy(screen = backStack.last()) }
+
+    /** Called repeatedly while the app is on screen. */
+    suspend fun refresh() {
+        val setup = readSetupStatus()
+        _uiState.update { it.copy(setup = setup) }
+        if (!setup.usageAccess) return
+
+        val settings = settingsRepository.observeSettings().first()
+        val usage = usageRepository.queryTodayUsage()
+        container.focusGuard.lockAppsOverLimit(settings, usage)
+        container.statsRepository.record(usage, settings.dailyLimitMinutes)
+        _uiState.update { it.copy(usage = usage) }
     }
 
-    fun refreshNow() {
-        viewModelScope.launch {
-            updateDashboardSnapshot()
-        }
+    suspend fun loadWeek() {
+        val week = container.statsRepository.queryWeekByPackage()
+        _uiState.update { it.copy(weekByPackage = week) }
+    }
+
+    private fun readSetupStatus(): SetupStatus {
+        val context = getApplication<Application>()
+        return SetupStatus(
+            usageAccess = usageRepository.hasUsageAccessPermission(),
+            accessibility = FocusAccessibilityService.isEnabled(context),
+            notifications = NotificationManagerCompat.from(context).areNotificationsEnabled(),
+            defaultHome = container.homeKeeper.isDefaultHome(),
+        )
+    }
+
+    fun openUsageAccessSettings() = usageRepository.openUsageAccessSettings()
+
+    fun openAccessibilitySettings() = openSystemSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
+    fun openNotificationSettings() = openSystemSettings(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, getApplication<Application>().packageName),
+    )
+
+    fun openHomeAppSettings() = openSystemSettings(Intent(Settings.ACTION_HOME_SETTINGS))
+
+    fun chooseWallpaper() =
+        openSystemSettings(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Change wallpaper"))
+
+    fun usePlainWallpaper() = edit {
+        val context = getApplication<Application>()
+        val done = withContext(Dispatchers.IO) { context.setPlainWallpaper() }
+        val message = if (done) "Wallpaper changed" else "Your phone didn't allow changing the wallpaper"
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openSystemSettings(intent: Intent) {
+        getApplication<Application>().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun edit(change: suspend () -> Unit) {
+        viewModelScope.launch { change() }
     }
 
     fun saveDailyLimit(minutes: Int) {
-        viewModelScope.launch {
-            settingsRepository.updateDailyLimit(minutes)
-            _currentScreen.value = Screen.DASHBOARD
-            updateDashboardSnapshot()
+        edit { settingsRepository.updateDailyLimit(minutes) }
+        back()
+    }
+
+    fun setLockModeEnabled(enabled: Boolean) = edit { settingsRepository.setLockModeEnabled(enabled) }
+
+    fun setPremiumEnabled(enabled: Boolean) = edit { settingsRepository.setPremiumEnabled(enabled) }
+
+    fun setProtectLocks(enabled: Boolean) = edit { settingsRepository.setProtectLocks(enabled) }
+
+    fun setPauseEnabled(enabled: Boolean) = edit { settingsRepository.setPauseEnabled(enabled) }
+
+    fun setBlockMode(mode: AppBlockMode) = edit { settingsRepository.setBlockMode(mode) }
+
+    fun toggleListedPackage(packageName: String) = edit {
+        when (settingsRepository.observeSettings().first().blockMode) {
+            AppBlockMode.BLOCK_SELECTED -> settingsRepository.toggleBlockedPackage(packageName)
+            AppBlockMode.ALLOW_ONLY_WHITELIST -> settingsRepository.toggleAllowedPackage(packageName)
         }
     }
 
-    fun setLockModeEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepository.setLockModeEnabled(enabled)
-            updateDashboardSnapshot()
-        }
+    fun setAppLimit(packageName: String, minutes: Int?) = edit {
+        settingsRepository.setAppLimit(packageName, minutes)
+        // Shows the lock straight away if today's use is already over the new limit.
+        refresh()
     }
 
-    fun setPremiumEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepository.setPremiumEnabled(enabled)
-            updateDashboardSnapshot()
-        }
-    }
+    fun saveSchedule(schedule: FocusSchedule) = edit { settingsRepository.saveSchedule(schedule) }
 
-    fun setBlockMode(mode: AppBlockMode) {
-        viewModelScope.launch {
-            settingsRepository.setBlockMode(mode)
-            updateDashboardSnapshot()
-        }
-    }
+    fun deleteSchedule(id: String) = edit { settingsRepository.deleteSchedule(id) }
 
-    fun toggleBlockedPackage(packageName: String) {
-        viewModelScope.launch {
-            settingsRepository.toggleBlockedPackage(packageName)
-            updateDashboardSnapshot()
-        }
-    }
-
-    fun toggleAllowedPackage(packageName: String) {
-        viewModelScope.launch {
-            settingsRepository.toggleAllowedPackage(packageName)
-            updateDashboardSnapshot()
-        }
-    }
-
-    fun dismissLockScreen() {
-        _currentScreen.value = Screen.DASHBOARD
-    }
-
-    private fun startTracking() {
-        trackingJob?.cancel()
-        trackingJob = viewModelScope.launch {
-            while (isActive) {
-                updateDashboardSnapshot()
-                delay(15_000L)
-            }
-        }
-    }
-
-    private suspend fun updateDashboardSnapshot() {
-        val hasPermission = usageRepository.hasUsageAccessPermission()
-        if (!hasPermission) {
-            _dashboardState.value = DashboardUiState.PermissionRequired(
-                helpText = "Enable Usage Access in Settings > Special app access > Usage access > FocusLite",
-            )
-            return
-        }
-
-        val settings = settingsFlow.first()
-        ensureDailyStamp(settings)
-
-        val usageSnapshot = withContext(Dispatchers.IO) {
-            usageRepository.queryTodayUsage(settings)
-        }
-
-        val usedMinutes = usageSnapshot.totalForegroundMinutes
-        val remaining = (settings.dailyLimitMinutes - usedMinutes).coerceAtLeast(0)
-        val overLimit = usedMinutes >= settings.dailyLimitMinutes
-
-        _dashboardState.value = DashboardUiState.Ready(
-            usedMinutes = usedMinutes,
-            dailyLimitMinutes = settings.dailyLimitMinutes,
-            remainingMinutes = remaining,
-            isOverLimit = overLimit,
-            lockModeEnabled = settings.lockModeEnabled,
+    fun startSession(focusMinutes: Int, breakMinutes: Int, rounds: Int) = edit {
+        settingsRepository.setFocusSession(
+            FocusSession(System.currentTimeMillis(), focusMinutes, breakMinutes, rounds),
         )
-
-        if (settings.lockModeEnabled && overLimit) {
-            _currentScreen.value = Screen.LOCK
-        }
+        // Makes the service pick up the new timer now instead of at its next poll.
+        startTrackingService()
     }
 
-    private suspend fun ensureDailyStamp(settings: FocusSettings) {
-        val currentDate = todayStamp()
-        if (settings.lastResetDate != currentDate) {
-            settingsRepository.setDailyResetStamp(currentDate)
-        }
+    fun endSession() = edit {
+        settingsRepository.setFocusSession(null)
+        startTrackingService()
     }
 
-    private fun loadApps() {
-        viewModelScope.launch(Dispatchers.IO) {
-            _apps.value = appsRepository.getLaunchableApps()
-        }
-    }
+    fun updateHome(transform: (HomeSettings) -> HomeSettings) = edit { settingsRepository.updateHome(transform) }
 
-    private fun startTrackingService() {
-        val context = getApplication<Application>().applicationContext
-        val intent = Intent(context, FocusTrackingService::class.java)
-        context.startForegroundService(intent)
-    }
-
-    fun shouldPackageBeBlocked(packageName: String): Boolean {
-        val settings = settingsFlow.value
-        return shouldBlockPackage(settings, packageName)
-    }
+    private fun startTrackingService() = FocusTrackingService.start(getApplication())
 }

@@ -1,61 +1,104 @@
 package com.example.minimalphone.ui
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.example.minimalphone.domain.model.AppBlockMode
+import com.example.minimalphone.ui.components.LinkRow
+import com.example.minimalphone.ui.components.Section
+import com.example.minimalphone.ui.components.SwitchRow
+import com.example.minimalphone.ui.components.TabScreen
+import com.example.minimalphone.ui.state.AppUiState
+import com.example.minimalphone.util.formatMinutes
+import com.example.minimalphone.util.todayStamp
+import com.example.minimalphone.viewmodel.FocusViewModel
+import com.example.minimalphone.viewmodel.Screen
 
 @Composable
-fun SettingsScreen(
-    lockModeEnabled: Boolean,
-    premiumEnabled: Boolean,
-    blockMode: AppBlockMode,
-    onLockModeChanged: (Boolean) -> Unit,
-    onPremiumChanged: (Boolean) -> Unit,
-    onSetLimit: () -> Unit,
-    onOpenAppSelection: () -> Unit,
-    onOpenAccessibilitySettings: () -> Unit,
-    onBack: () -> Unit,
-) {
-    BackHandler(onBack = onBack)
+fun SettingsScreen(state: AppUiState, viewModel: FocusViewModel) {
+    val settings = state.settings
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium)
-
-        Text("Lock Mode", style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = lockModeEnabled, onCheckedChange = onLockModeChanged)
-
-        Text("Premium", style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = premiumEnabled, onCheckedChange = onPremiumChanged)
-
-        Text("Block Strategy: ${blockMode.name}", style = MaterialTheme.typography.bodyMedium)
-
-        Button(onClick = onSetLimit, modifier = Modifier.fillMaxWidth()) {
-            Text("Set Daily Limit")
+    TabScreen("Settings") {
+        Section(title = "Home screen") {
+            LinkRow(
+                title = "Clock",
+                value = settings.home.clockStyle.label,
+                onClick = { viewModel.open(Screen.CLOCK) },
+            )
+            LinkRow(
+                title = "Switch home screen",
+                value = if (state.setup.defaultHome) "FocusLite" else "System",
+                onClick = { viewModel.open(Screen.HOME_SWITCH) },
+            )
+            LinkRow(
+                title = "Favourites and gestures",
+                onClick = { viewModel.open(Screen.HOME_SETUP) },
+            )
         }
-        Button(onClick = onOpenAppSelection, modifier = Modifier.fillMaxWidth()) {
-            Text("App Blocking List")
+
+        Section(title = "Limits") {
+            LinkRow(
+                title = "Daily limit",
+                value = formatMinutes(settings.dailyLimitMinutes),
+                onClick = { viewModel.open(Screen.SET_LIMIT) },
+            )
+            SwitchRow(
+                title = "Lock at the daily limit",
+                subtitle = "Blocks only your distracting apps. You can raise the limit at any time.",
+                checked = settings.lockModeEnabled,
+                onCheckedChange = viewModel::setLockModeEnabled,
+            )
+            LinkRow(
+                title = "App limits",
+                subtitle = "An app locks until midnight when its time runs out",
+                value = if (settings.appLimits.isEmpty()) "None" else settings.appLimits.size.toString(),
+                onClick = { viewModel.open(Screen.APP_LIMITS) },
+            )
         }
-        Button(onClick = onOpenAccessibilitySettings, modifier = Modifier.fillMaxWidth()) {
-            Text("Enable Accessibility")
+
+        Section(title = "While an app is locked") {
+            val locked = settings.hasLocksOn(todayStamp())
+            SwitchRow(
+                title = "Prevent uninstalling",
+                subtitle = when {
+                    !state.setup.accessibility -> "Needs FocusLite turned on under Accessibility"
+                    locked && settings.protectLocks -> "On until midnight, because an app is locked"
+                    else -> "Keeps the locked app and FocusLite installed until midnight"
+                },
+                checked = settings.protectLocks,
+                onCheckedChange = viewModel::setProtectLocks,
+            )
         }
-        Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-            Text("Back")
+
+        Section(title = "Distracting apps") {
+            LinkRow(
+                title = "Choose apps",
+                value = distractingSummary(settings),
+                onClick = { viewModel.open(Screen.BLOCK_LIST) },
+            )
+            SwitchRow(
+                title = "Pause before opening",
+                subtitle = "Ten seconds to breathe and reconsider",
+                checked = settings.pauseEnabled,
+                onCheckedChange = viewModel::setPauseEnabled,
+            )
+            LinkRow(
+                title = "Schedules",
+                subtitle = "Block them at set times, such as bedtime",
+                value = settings.schedules.count { it.enabled }.let { if (it == 0) "Off" else "$it on" },
+                onClick = { viewModel.open(Screen.SCHEDULES) },
+            )
+            SwitchRow(
+                title = "Premium: always block",
+                subtitle = "Keeps distracting apps blocked all the time",
+                checked = settings.premiumEnabled,
+                onCheckedChange = viewModel::setPremiumEnabled,
+            )
+        }
+
+        Section(title = "Permissions") {
+            LinkRow("Usage access", viewModel::openUsageAccessSettings, value = onOff(state.setup.usageAccess))
+            LinkRow("Accessibility", viewModel::openAccessibilitySettings, value = onOff(state.setup.accessibility))
+            LinkRow("Notifications", viewModel::openNotificationSettings, value = onOff(state.setup.notifications))
         }
     }
 }
+
+private fun onOff(on: Boolean) = if (on) "On" else "Off"

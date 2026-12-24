@@ -8,11 +8,15 @@ import android.content.Intent
 import android.os.Process
 import android.provider.Settings
 import com.example.minimalphone.domain.model.UsageSnapshot
+import com.example.minimalphone.domain.usecase.AggregateUsageUseCase
+import com.example.minimalphone.domain.usecase.UsageEventKind
+import com.example.minimalphone.domain.usecase.UsageEventRecord
 
 class UsageStatsDataSource(private val context: Context) {
 
     private val usageStatsManager =
         context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+    private val aggregateUsage = AggregateUsageUseCase()
 
     fun hasUsageAccessPermission(): Boolean {
         val appOpsManager = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -35,42 +39,22 @@ class UsageStatsDataSource(private val context: Context) {
         endMillis: Long,
         trackedPackages: Set<String>,
     ): UsageSnapshot {
-        val usageEvents = usageStatsManager.queryEvents(startMillis, endMillis)
+        // Null while the phone is still locked after a restart.
+        val usageEvents = usageStatsManager.queryEvents(startMillis, endMillis) ?: return UsageSnapshot()
+        return aggregateUsage(usageEvents.asRecords(), startMillis, endMillis, trackedPackages)
+    }
+
+    private fun UsageEvents.asRecords(): Sequence<UsageEventRecord> = sequence {
         val event = UsageEvents.Event()
-
-        val activeSessions = mutableMapOf<String, Long>()
-        val totalsByPackage = mutableMapOf<String, Long>()
-
-        while (usageEvents.hasNextEvent()) {
-            usageEvents.getNextEvent(event)
-            val packageName = event.packageName ?: continue
-            if (packageName !in trackedPackages) continue
-
-            when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED,
-                UsageEvents.Event.MOVE_TO_FOREGROUND,
-                -> {
-                    activeSessions[packageName] = event.timeStamp
-                }
-
-                UsageEvents.Event.ACTIVITY_PAUSED,
-                UsageEvents.Event.MOVE_TO_BACKGROUND,
-                -> {
-                    val startedAt = activeSessions.remove(packageName) ?: continue
-                    val duration = (event.timeStamp - startedAt).coerceAtLeast(0L)
-                    totalsByPackage[packageName] = (totalsByPackage[packageName] ?: 0L) + duration
-                }
+        while (getNextEvent(event)) {
+            val kind = when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> UsageEventKind.FOREGROUND
+                UsageEvents.Event.ACTIVITY_PAUSED -> UsageEventKind.BACKGROUND
+                UsageEvents.Event.KEYGUARD_HIDDEN -> UsageEventKind.UNLOCK
+                UsageEvents.Event.DEVICE_SHUTDOWN -> UsageEventKind.SHUTDOWN
+                else -> continue
             }
+            yield(UsageEventRecord(kind, event.packageName.orEmpty(), event.timeStamp))
         }
-
-        activeSessions.forEach { (packageName, startedAt) ->
-            val duration = (endMillis - startedAt).coerceAtLeast(0L)
-            totalsByPackage[packageName] = (totalsByPackage[packageName] ?: 0L) + duration
-        }
-
-        return UsageSnapshot(
-            totalForegroundMillis = totalsByPackage.values.sum(),
-            usageByPackage = totalsByPackage.toMap(),
-        )
     }
 }

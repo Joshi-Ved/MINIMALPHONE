@@ -9,10 +9,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.example.minimalphone.FocusLiteApplication
 import com.example.minimalphone.MainActivity
 import com.example.minimalphone.R
+import com.example.minimalphone.appContainer
+import com.example.minimalphone.domain.model.FocusSession
+import com.example.minimalphone.domain.model.PhaseKind
 import com.example.minimalphone.util.nextMidnightMillis
 import com.example.minimalphone.util.todayStamp
 import kotlinx.coroutines.CoroutineScope
@@ -30,14 +34,17 @@ class FocusTrackingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val settingsRepository by lazy {
-        (application as FocusLiteApplication).appContainer.settingsRepository
+        appContainer.settingsRepository
     }
 
     private val usageRepository by lazy {
-        (application as FocusLiteApplication).appContainer.usageRepository
+        appContainer.usageRepository
     }
 
     private var pollingJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var limitNotifiedDay: String? = null
+    private var lastPhase: Triple<Long, PhaseKind, Int>? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -52,6 +59,7 @@ class FocusTrackingService : Service() {
     override fun onDestroy() {
         pollingJob?.cancel()
         serviceScope.cancel()
+        releaseWakeLock()
         super.onDestroy()
     }
 
@@ -60,28 +68,87 @@ class FocusTrackingService : Service() {
         pollingJob = serviceScope.launch {
             while (isActive) {
                 val settings = settingsRepository.observeSettings().first()
-                val hasPermission = usageRepository.hasUsageAccessPermission()
 
-                if (hasPermission) {
-                    val usage = usageRepository.queryTodayUsage(settings)
+                if (usageRepository.hasUsageAccessPermission()) {
+                    val usage = usageRepository.queryTodayUsage()
+                    appContainer.statsRepository.record(usage, settings.dailyLimitMinutes)
+                    appContainer.focusGuard.lockAppsOverLimit(settings, usage)
+
                     val overLimit = usage.totalForegroundMinutes >= settings.dailyLimitMinutes
-                    if (overLimit && settings.lockModeEnabled) {
-                        settingsRepository.setDailyResetStamp(todayStamp())
-                        showLimitNotification()
-                        launchLockScreen()
+                    if (overLimit && settings.lockModeEnabled && limitNotifiedDay != todayStamp()) {
+                        limitNotifiedDay = todayStamp()
+                        showAlert(
+                            LIMIT_NOTIFICATION_ID,
+                            getString(R.string.limit_reached_title),
+                            getString(R.string.limit_reached_subtitle),
+                        )
                     }
                 }
 
-                delay(POLL_INTERVAL_MS)
+                appContainer.homeKeeper.forgetIfLeft()
+
+                val phaseEndsIn = updateSession(settings.focusSession)
+                delay(minOf(POLL_INTERVAL_MS, phaseEndsIn ?: POLL_INTERVAL_MS))
             }
         }
     }
 
-    private fun launchLockScreen() {
-        val intent = Intent(this, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_FORCE_LOCK, true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        startActivity(intent)
+    /** Announces phase changes. Returns the time left in the current phase, or null if idle. */
+    private suspend fun updateSession(session: FocusSession?): Long? {
+        if (session == null) {
+            lastPhase = null
+            releaseWakeLock()
+            return null
+        }
+
+        val now = System.currentTimeMillis()
+        val phase = session.phaseAt(now)
+        val phaseKey = Triple(session.startedAtMillis, phase.kind, phase.round)
+        val changed = lastPhase != null && lastPhase != phaseKey
+        lastPhase = phaseKey
+
+        if (phase.kind == PhaseKind.DONE) {
+            settingsRepository.setFocusSession(null)
+            lastPhase = null
+            releaseWakeLock()
+            showAlert(
+                SESSION_NOTIFICATION_ID,
+                getString(R.string.session_done_title),
+                getString(R.string.session_done_text),
+            )
+            return null
+        }
+
+        if (changed && phase.kind == PhaseKind.BREAK) {
+            showAlert(
+                SESSION_NOTIFICATION_ID,
+                getString(R.string.session_break_title),
+                getString(R.string.session_break_text, session.breakMinutes),
+            )
+        } else if (changed && phase.round > 1) {
+            showAlert(
+                SESSION_NOTIFICATION_ID,
+                getString(R.string.session_focus_title),
+                getString(R.string.session_focus_text, phase.round, session.rounds),
+            )
+        }
+        holdWakeLock(session.endsAtMillis - now)
+        return phase.remainingMillis
+    }
+
+    /** Without this the phone sleeps with its screen off, and the timer would finish late. */
+    private fun holdWakeLock(millis: Long) {
+        if (wakeLock?.isHeld == true) return
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FocusLite:session").apply {
+            setReferenceCounted(false)
+            acquire(millis + WAKE_LOCK_MARGIN_MS)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = null
     }
 
     private fun buildTrackingNotification(): Notification {
@@ -93,7 +160,7 @@ class FocusTrackingService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID_TRACKING)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.tracking_notification_text))
             .setContentIntent(openIntent)
@@ -102,24 +169,24 @@ class FocusTrackingService : Service() {
             .build()
     }
 
-    private fun showLimitNotification() {
+    private fun showAlert(id: Int, title: String, text: String) {
         val openIntent = PendingIntent.getActivity(
             this,
             1,
-            Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_FORCE_LOCK, true),
+            Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID_ALERTS)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(getString(R.string.limit_reached_title))
-            .setContentText(getString(R.string.limit_reached_subtitle))
+            .setSmallIcon(R.drawable.ic_stat_focus)
+            .setContentTitle(title)
+            .setContentText(text)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .build()
 
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(LIMIT_NOTIFICATION_ID, notification)
+        manager.notify(id, notification)
     }
 
     private fun scheduleMidnightReset() {
@@ -163,6 +230,18 @@ class FocusTrackingService : Service() {
         private const val TRACKING_NOTIFICATION_ID = 1001
         private const val LIMIT_NOTIFICATION_ID = 1002
         private const val RESET_REQUEST_CODE = 1003
+        private const val SESSION_NOTIFICATION_ID = 1004
         private const val POLL_INTERVAL_MS = 15_000L
+        private const val WAKE_LOCK_MARGIN_MS = 60_000L
+
+        fun start(context: Context) {
+            try {
+                context.startForegroundService(Intent(context, FocusTrackingService::class.java))
+            } catch (e: IllegalStateException) {
+                // Android 12+ refuses this from the background. The service starts again the next
+                // time any FocusLite screen is opened.
+                Log.w("FocusTrackingService", "Could not start in the background", e)
+            }
+        }
     }
 }

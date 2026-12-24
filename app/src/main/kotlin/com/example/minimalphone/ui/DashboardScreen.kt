@@ -1,23 +1,41 @@
 package com.example.minimalphone.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.minimalphone.ui.state.DashboardUiState
-import com.example.minimalphone.ui.state.formatMinutes
+import com.example.minimalphone.domain.model.PhaseKind
+import com.example.minimalphone.domain.model.UsageSnapshot
+import com.example.minimalphone.domain.usecase.currentStreak
+import com.example.minimalphone.ui.components.AppIcon
+import com.example.minimalphone.ui.components.LinkRow
+import com.example.minimalphone.ui.components.ProgressRing
+import com.example.minimalphone.ui.components.Section
+import com.example.minimalphone.ui.components.TabScreen
+import com.example.minimalphone.ui.state.AppUiState
+import com.example.minimalphone.ui.state.SetupStatus
+import com.example.minimalphone.util.formatMinutes
+import com.example.minimalphone.util.todayStamp
+import com.example.minimalphone.viewmodel.FocusViewModel
+import com.example.minimalphone.viewmodel.Screen
+import java.time.LocalDate
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 📘 BEGINNER CONCEPT: Why is Compose "reactive"?
@@ -52,70 +70,163 @@ import com.example.minimalphone.ui.state.formatMinutes
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun DashboardScreen(
-    state: DashboardUiState,
-    onOpenUsageSettingsClick: () -> Unit,
-    onRefreshClick: () -> Unit,
-    onSetLimitClick: () -> Unit,
-    onAppSelectionClick: () -> Unit,
-    onSettingsClick: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.Start,
-        verticalArrangement = Arrangement.Top,
-    ) {
-        Text("FocusLite", style = MaterialTheme.typography.headlineLarge)
-        Text("Cold. Minimal. Functional.", color = MaterialTheme.colorScheme.secondary)
-        Spacer(modifier = Modifier.height(24.dp))
+fun DashboardScreen(state: AppUiState, viewModel: FocusViewModel) {
+    TabScreen("Today") {
+        SetupSection(state.setup, viewModel)
 
-        when (state) {
-            DashboardUiState.Loading -> {
-                Text("Loading usage…")
-            }
+        if (state.setup.usageAccess) {
+            UsageRing(state)
 
-            is DashboardUiState.PermissionRequired -> {
-                Text("Usage Access Required", style = MaterialTheme.typography.titleLarge)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(state.helpText, color = MaterialTheme.colorScheme.secondary)
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(onClick = onOpenUsageSettingsClick, modifier = Modifier.fillMaxWidth()) {
-                    Text("Open Usage Settings")
-                }
-            }
-
-            is DashboardUiState.Ready -> {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Today", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        formatMinutes(state.usedMinutes),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Remaining", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        formatMinutes(state.remainingMinutes),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                if (state.isOverLimit) {
-                    Text("Limit Reached", color = MaterialTheme.colorScheme.error)
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(onClick = onRefreshClick, modifier = Modifier.fillMaxWidth()) { Text("Refresh") }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val streak = currentStreak(state.history, LocalDate.now())
+                StatTile("Unlocks", state.usage?.unlockCount?.toString() ?: "–", Modifier.weight(1f))
+                StatTile("Streak", if (streak == 1) "1 day" else "$streak days", Modifier.weight(1f))
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = onSetLimitClick, modifier = Modifier.fillMaxWidth()) { Text("Set Daily Limit") }
-        Spacer(modifier = Modifier.height(8.dp))
-        Button(onClick = onAppSelectionClick, modifier = Modifier.fillMaxWidth()) { Text("App Blocking List") }
-        Spacer(modifier = Modifier.height(8.dp))
-        Button(onClick = onSettingsClick, modifier = Modifier.fillMaxWidth()) { Text("Settings") }
+        val session = state.settings.focusSession
+        if (session != null && session.phaseAt(System.currentTimeMillis()).kind != PhaseKind.DONE) {
+            Section {
+                LinkRow("Focus session running", onClick = { viewModel.open(Screen.FOCUS) }, value = "Open")
+            }
+        }
+
+        state.usage?.let { MostUsed(state, it) }
+    }
+}
+
+@Composable
+private fun UsageRing(state: AppUiState) {
+    val limit = state.settings.dailyLimitMinutes
+    val used = state.usage?.totalForegroundMinutes
+    val left = limit - (used ?: 0)
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        ProgressRing(progress = (used ?: 0) / limit.toFloat()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = used?.let(::formatMinutes) ?: "–",
+                    style = MaterialTheme.typography.displayLarge,
+                )
+                Text(
+                    text = when {
+                        used == null -> "Reading usage"
+                        left > 0 -> "${formatMinutes(left)} left of ${formatMinutes(limit)}"
+                        else -> "Limit of ${formatMinutes(limit)} reached"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(16.dp)) {
+            Text(value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium))
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+        }
+    }
+}
+
+@Composable
+private fun MostUsed(state: AppUiState, usage: UsageSnapshot) {
+    val top = usage.usageByPackage.entries
+        .filter { it.value >= 60_000L }
+        .sortedByDescending { it.value }
+        .take(5)
+    if (top.isEmpty()) return
+
+    Section(title = "Most used") {
+        top.forEach { (packageName, millis) ->
+            UsageBarRow(
+                packageName = packageName,
+                label = state.labelOf(packageName),
+                minutes = (millis / 60_000L).toInt(),
+                fraction = millis / top.first().value.toFloat(),
+                locked = state.settings.isLockedOn(todayStamp(), packageName),
+            )
+        }
+    }
+}
+
+/** An app with its time, and a bar showing that time next to the most-used app. */
+@Composable
+fun UsageBarRow(packageName: String, label: String, minutes: Int, fraction: Float, locked: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        AppIcon(packageName)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(
+                    text = if (locked) "Locked · ${formatMinutes(minutes)}" else formatMinutes(minutes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
+                    .height(4.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+            )
+        }
+    }
+}
+
+/** Lists only what is still missing, and disappears once everything is set up. */
+@Composable
+private fun SetupSection(setup: SetupStatus, viewModel: FocusViewModel) {
+    if (setup == SetupStatus()) return
+
+    val askForNotifications = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        // Android stops showing the question after two refusals, so offer the settings page.
+        if (!granted) viewModel.openNotificationSettings()
+    }
+
+    Section(title = "Finish setting up") {
+        if (!setup.usageAccess) {
+            LinkRow(
+                title = "Allow usage access",
+                subtitle = "Needed to measure screen time",
+                onClick = viewModel::openUsageAccessSettings,
+            )
+        }
+        if (!setup.accessibility) {
+            LinkRow(
+                title = "Turn on app blocking",
+                subtitle = "Enable FocusLite under Accessibility. It sees which app is open, and reads web addresses and uninstall screens to keep locks in place.",
+                onClick = viewModel::openAccessibilitySettings,
+            )
+        }
+        if (!setup.notifications) {
+            LinkRow(
+                title = "Allow notifications",
+                subtitle = "For limits and focus sessions",
+                onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.openNotificationSettings()
+                    }
+                },
+            )
+        }
+        if (!setup.defaultHome) {
+            LinkRow(
+                title = "Use as home screen",
+                subtitle = "Optional. Replaces your current launcher.",
+                onClick = { viewModel.open(Screen.HOME_SWITCH) },
+            )
+        }
     }
 }

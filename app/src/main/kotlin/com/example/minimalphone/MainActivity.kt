@@ -1,23 +1,17 @@
 package com.example.minimalphone
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.minimalphone.domain.model.AppBlockMode
-import com.example.minimalphone.ui.AppSelectionScreen
-import com.example.minimalphone.ui.DashboardScreen
-import com.example.minimalphone.ui.LockScreen
-import com.example.minimalphone.ui.SetLimitScreen
-import com.example.minimalphone.ui.SettingsScreen
+import com.example.minimalphone.ui.AppNavigation
 import com.example.minimalphone.ui.theme.FocusLiteTheme
 import com.example.minimalphone.viewmodel.FocusViewModel
 import com.example.minimalphone.viewmodel.Screen
@@ -28,23 +22,24 @@ import com.example.minimalphone.viewmodel.Screen
 // An Activity is the ENTRY POINT of an Android app — it is the "window" that
 // appears on screen.  Every app needs at least one Activity.
 //
-// In modern Android we use a SINGLE Activity and let Jetpack Compose handle
-// all the different screens (no Fragments or XML needed).
+// FocusLite has three, because each one is opened by something different:
+//   • MainActivity  — the app itself, opened from its icon.
+//   • HomeActivity  — the phone's home screen, opened by the home button.
+//   • BlockActivity — the screen that covers a blocked app.
 //
+// Inside each one, Jetpack Compose draws all the screens (no Fragments or XML).
 // ComponentActivity is the base class that adds Compose support via
 // setContent { }.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class MainActivity : ComponentActivity() {
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-    }
+    private val viewModel: FocusViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) openRequestedScreen(intent)
 
         setContent {
             FocusLiteTheme {
@@ -52,89 +47,29 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    AppNavigation(forceLock = intent.getBooleanExtra(EXTRA_FORCE_LOCK, false))
+                    AppNavigation(viewModel)
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openRequestedScreen(intent)
+    }
+
+    private fun openRequestedScreen(intent: Intent) {
+        val name = intent.getStringExtra(EXTRA_SCREEN) ?: return
+        Screen.entries.firstOrNull { it.name == name }?.let(viewModel::open)
+    }
+
     companion object {
-        const val EXTRA_FORCE_LOCK = "extra_force_lock"
-    }
-}
+        private const val EXTRA_SCREEN = "extra_screen"
 
-@Composable
-fun AppNavigation(
-    forceLock: Boolean,
-    viewModel: FocusViewModel = viewModel(),
-) {
-    val state = viewModel.uiState.collectAsStateWithLifecycle().value
-
-    if (forceLock) {
-        viewModel.onScreenRequested(Screen.LOCK)
-    }
-
-    when (state.currentScreen) {
-        Screen.DASHBOARD -> {
-            DashboardScreen(
-                state = state.dashboardState,
-                onOpenUsageSettingsClick = viewModel::openUsageAccessSettings,
-                onRefreshClick = viewModel::refreshNow,
-                onSetLimitClick = { viewModel.onScreenRequested(Screen.SET_LIMIT) },
-                onAppSelectionClick = { viewModel.onScreenRequested(Screen.APP_SELECTION) },
-                onSettingsClick = { viewModel.onScreenRequested(Screen.SETTINGS) },
-            )
-        }
-
-        Screen.SET_LIMIT -> {
-            SetLimitScreen(
-                currentLimitMinutes = state.settings.dailyLimitMinutes,
-                onSave = viewModel::saveDailyLimit,
-                onBack = { viewModel.onScreenRequested(Screen.DASHBOARD) },
-            )
-        }
-
-        Screen.APP_SELECTION -> {
-            val selectedPackages = if (state.settings.blockMode == AppBlockMode.BLOCK_SELECTED) {
-                state.settings.blockedPackages
-            } else {
-                state.settings.allowedPackages
-            }
-
-            AppSelectionScreen(
-                apps = state.apps,
-                selectedPackages = selectedPackages,
-                mode = state.settings.blockMode,
-                onTogglePackage = { packageName ->
-                    if (state.settings.blockMode == AppBlockMode.BLOCK_SELECTED) {
-                        viewModel.toggleBlockedPackage(packageName)
-                    } else {
-                        viewModel.toggleAllowedPackage(packageName)
-                    }
-                },
-                onModeChanged = viewModel::setBlockMode,
-                onBack = { viewModel.onScreenRequested(Screen.DASHBOARD) },
-            )
-        }
-
-        Screen.SETTINGS -> {
-            SettingsScreen(
-                lockModeEnabled = state.settings.lockModeEnabled,
-                premiumEnabled = state.settings.premiumEnabled,
-                blockMode = state.settings.blockMode,
-                onLockModeChanged = viewModel::setLockModeEnabled,
-                onPremiumChanged = viewModel::setPremiumEnabled,
-                onSetLimit = { viewModel.onScreenRequested(Screen.SET_LIMIT) },
-                onOpenAppSelection = { viewModel.onScreenRequested(Screen.APP_SELECTION) },
-                onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
-                onBack = { viewModel.onScreenRequested(Screen.DASHBOARD) },
-            )
-        }
-
-        Screen.LOCK -> {
-            LockScreen(
-                onOpenSettings = { viewModel.onScreenRequested(Screen.SETTINGS) },
-            )
-        }
+        fun intent(context: Context, screen: Screen): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_SCREEN, screen.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

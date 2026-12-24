@@ -2,7 +2,16 @@
     <string name="app_name">FocusLite</string>
     <string name="tracking_notification_text">Tracking daily usage</string>
     <string name="limit_reached_title">Limit Reached</string>
-    <string name="limit_reached_subtitle">Daily limit exceeded. Focus mode active.</string>
+    <string name="limit_reached_subtitle">You\'ve used today\'s screen time.</string>
     <string name="channel_tracking_name">Focus Tracking</string>
     <string name="channel_alert_name">Focus Alerts</string>
+    <string name="session_break_title">Time for a break</string>
+    <string name="session_break_text">Back to focus in %1$d minutes.</string>
+    <string name="session_focus_title">Break over</string>
+    <string name="session_focus_text">Focus round %1$d of %2$d has started.</string>
+    <string name="session_done_title">Focus session finished</string>
+    <string name="session_done_text">Nice work. Your apps are open again.</string>
+    <string name="accessibility_description">FocusLite sees which app is open so it can block apps you have limited. In web browsers it reads the address bar, to block the websites of blocked apps. While an app is locked for the day, it also reads settings, app store, launcher and uninstall screens, so that the lock cannot be removed before midnight. It keeps FocusLite as your home screen for the first day after you choose it, and can turn the screen off when you double-tap. Nothing it reads is stored or leaves your phone.</string>
+    <string name="home_first_day">FocusLite is your home screen for the next 24 hours</string>
+    <string name="home_kept">FocusLite stays your home screen for its first 24 hours</string>
 </resources>

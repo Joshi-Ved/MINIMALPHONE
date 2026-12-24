@@ -2,10 +2,12 @@ package com.example.minimalphone.data.repository
 
 import com.example.minimalphone.data.datasource.InstalledAppsDataSource
 import com.example.minimalphone.data.datasource.UsageStatsDataSource
-import com.example.minimalphone.domain.model.FocusSettings
 import com.example.minimalphone.domain.model.UsageSnapshot
 import com.example.minimalphone.domain.repository.UsageRepository
-import com.example.minimalphone.util.startOfTodayMillis
+import com.example.minimalphone.util.startOfDayMillis
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 class UsageRepositoryImpl(
     private val usageStatsDataSource: UsageStatsDataSource,
@@ -16,22 +18,18 @@ class UsageRepositoryImpl(
 
     override fun openUsageAccessSettings() = usageStatsDataSource.openUsageAccessSettings()
 
-    override suspend fun queryTodayUsage(settings: FocusSettings): UsageSnapshot {
-        val now = System.currentTimeMillis()
-        val start = startOfTodayMillis()
-        val launchablePackages = installedAppsDataSource.getLaunchableApps()
+    override suspend fun queryTodayUsage(): UsageSnapshot = queryUsageOn(LocalDate.now())
+
+    override suspend fun queryUsageOn(date: LocalDate): UsageSnapshot = withContext(Dispatchers.IO) {
+        if (!hasUsageAccessPermission()) return@withContext UsageSnapshot()
+
+        val trackedPackages = installedAppsDataSource.getLaunchableApps()
             .map { it.packageName }
             .toSet()
 
-        val trackedPackages = launchablePackages
-
-        if (trackedPackages.isEmpty()) {
-            return UsageSnapshot(totalForegroundMillis = 0L, usageByPackage = emptyMap())
-        }
-
-        return usageStatsDataSource.queryUsageEvents(
-            startMillis = start,
-            endMillis = now,
+        usageStatsDataSource.queryUsageEvents(
+            startMillis = startOfDayMillis(date),
+            endMillis = minOf(startOfDayMillis(date.plusDays(1)), System.currentTimeMillis()),
             trackedPackages = trackedPackages,
         )
     }

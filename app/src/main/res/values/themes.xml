@@ -1,4 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Not used — Compose handles theming. Kept for manifest fallback. -->
+    <!-- Only the window behind Compose, so starting up does not flash the wrong colour. -->
+    <style name="Theme.FocusLite" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FAFAFA</item>
+    </style>
+
+    <!--
+        Shows the phone's wallpaper, which HomeActivity covers if the user prefers a plain background.
+        Opens at once, as the swipe home already has an animation of its own.
+    -->
+    <style name="Theme.FocusLite.Home">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@style/HomeAnimation</item>
+    </style>
+
+    <style name="HomeAnimation" parent="android:Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/none</item>
+        <item name="android:activityOpenExitAnimation">@anim/none</item>
+        <item name="android:taskOpenEnterAnimation">@anim/none</item>
+        <item name="android:taskOpenExitAnimation">@anim/none</item>
+        <item name="android:taskToFrontEnterAnimation">@anim/none</item>
+        <item name="android:taskToFrontExitAnimation">@anim/none</item>
+        <item name="android:wallpaperOpenEnterAnimation">@anim/none</item>
+        <item name="android:wallpaperOpenExitAnimation">@anim/none</item>
+        <item name="android:wallpaperCloseEnterAnimation">@anim/none</item>
+        <item name="android:wallpaperCloseExitAnimation">@anim/none</item>
+    </style>
 </resources>
