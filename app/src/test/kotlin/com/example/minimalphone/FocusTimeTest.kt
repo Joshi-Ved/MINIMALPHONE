@@ -88,4 +88,51 @@ class FocusTimeTest {
         assertEquals("00:01", formatCountdown(1L))
         assertEquals("60:00", formatCountdown(minutes(60)))
     }
+
+    @Test fun `a daytime schedule includes its first minute and not its last`() {
+        val work = FocusSchedule("1", "Work", 540, 1_020, setOf(DayOfWeek.FRIDAY))
+        val friday = LocalDateTime.of(2026, 1, 9, 0, 0)
+        assertFalse(work.isActiveAt(friday.withHour(8).withMinute(59)))
+        assertTrue(work.isActiveAt(friday.withHour(9)))
+        assertTrue(work.isActiveAt(friday.withHour(16).withMinute(59)))
+        assertFalse(work.isActiveAt(friday.withHour(17)))
+        assertFalse(work.isActiveAt(friday.plusDays(1).withHour(9)))
+    }
+
+    @Test fun `a Sunday night schedule runs into Monday morning`() {
+        val sunday = FocusSchedule("1", "Bed", 1_320, 420, setOf(DayOfWeek.SUNDAY))
+        assertTrue(sunday.isActiveAt(LocalDateTime.of(2026, 1, 12, 6, 0))) // A Monday
+    }
+
+    @Test fun `damaged records are skipped instead of crashing`() {
+        listOf("", "2026-01-01", "2026-13-01,1,1,", "2026-01-01,x,1,", "2026-01-01,1,1").forEach { assertNull(it, DailyRecord.decode(it)) }
+        listOf("", "id|1|2", "id|a|2|1|true|n", "id|1|2|9|true|n", "id|1|2|1|true").forEach { assertNull(it, FocusSchedule.decode(it)) }
+    }
+
+    @Test fun `a line break in a schedule name becomes a space`() {
+        val saved = FocusSchedule("1", "Deep\nwork", 1, 2, emptySet()).encode()
+        assertEquals("Deep work", FocusSchedule.decode(saved)?.name)
+        assertEquals(emptySet<DayOfWeek>(), FocusSchedule.decode(saved)?.days)
+    }
+
+    @Test fun `reaching the limit exactly is not within it`() {
+        val day = DailyRecord(LocalDate.of(2026, 1, 1), 60, 0, 60)
+        assertFalse(day.withinLimit)
+        assertTrue(day.copy(minutes = 59).withinLimit)
+        assertFalse(day.copy(limitMinutes = null).withinLimit)
+    }
+
+    @Test fun `no history means no streaks`() {
+        val today = LocalDate.of(2026, 1, 10)
+        assertEquals(0, currentStreak(emptyList(), today))
+        assertEquals(0, bestStreak(emptyList(), today))
+    }
+
+    @Test fun `a session of no length does not crash before it starts`() = knownBug("AUDIT-24", ArithmeticException::class.java) {
+        FocusSession(1_000L, focusMinutes = 0, breakMinutes = 0, rounds = 1).phaseAt(0L)
+    }
+
+    @Test fun `a saved schedule with an impossible time is skipped`() = knownBug("AUDIT-25") {
+        assertNull(FocusSchedule.decode("id|1500|60|1|true|Bad"))
+    }
 }

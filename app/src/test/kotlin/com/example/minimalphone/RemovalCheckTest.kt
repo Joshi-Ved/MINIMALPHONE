@@ -39,4 +39,21 @@ class RemovalCheckTest {
         assertNull(removing(Source.OTHER, "FocusLite", "Instagram", "Uninstall"))
         assertEquals("Instagram", removing(Source.OTHER, "Uninstall Instagram?", "Cancel", "OK"))
     }
+
+    @Test
+    fun `an ordinary settings page or an empty screen is harmless`() {
+        Source.entries.forEach { assertNull(it.name, removing(it)) }
+        assertNull(removing(Source.SETTINGS, "Display", "Brightness"))
+    }
+
+    @Test
+    fun `a locked app with a one-letter name does not stop other apps being uninstalled`() = knownBug("AUDIT-09") {
+        val texts = listOf("Netflix", "Do you want to uninstall this app?")
+        assertNull(check.appBeingRemoved(Source.INSTALLER, "", texts, lockedLabels = setOf("X")))
+    }
+
+    @Test
+    fun `clearing FocusLite's storage counts as removing its locks`() = knownBug("AUDIT-07") {
+        assertEquals("FocusLite", removing(Source.SETTINGS, "Storage", "FocusLite", "Clear storage", "Clear cache"))
+    }
 }

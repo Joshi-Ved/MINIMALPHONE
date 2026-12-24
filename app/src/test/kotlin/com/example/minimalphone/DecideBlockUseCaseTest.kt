@@ -87,4 +87,25 @@ class DecideBlockUseCaseTest {
         assertNull(kind(settings, needsPause = false))
         assertEquals(BlockKind.BLOCK_LIST, kind(settings.copy(premiumEnabled = true), needsPause = true))
     }
+
+    @Test fun `the strictest rule is the one shown`() {
+        val everything = FocusSettings(
+            dailyLimitMinutes = 1, blockedPackages = setOf(app), premiumEnabled = true, pauseEnabled = true,
+            appLimits = mapOf(app to 1), focusSession = FocusSession(nowMillis, 25, 5, 1),
+            schedules = listOf(FocusSchedule("1", "Work", 0, 1_439, DayOfWeek.entries.toSet())),
+        )
+        assertEquals(BlockKind.APP_LIMIT, kind(everything, minutes = 5, needsPause = true))
+        val noLimit = everything.copy(appLimits = emptyMap())
+        assertEquals(BlockKind.FOCUS_SESSION, kind(noLimit, minutes = 5, needsPause = true))
+        val noSession = noLimit.copy(focusSession = null)
+        assertEquals(BlockKind.SCHEDULE, kind(noSession, minutes = 5, needsPause = true))
+        assertEquals(BlockKind.DAILY_LIMIT, kind(noSession.copy(schedules = emptyList()), minutes = 5, needsPause = true))
+    }
+
+    @Test fun `a schedule block carries the name of the active schedule`() {
+        val asleep = FocusSchedule("1", "Bedtime", 1_320, 420, setOf(DayOfWeek.WEDNESDAY))
+        val work = FocusSchedule("2", "Work", 540, 1_020, setOf(DayOfWeek.WEDNESDAY))
+        val settings = FocusSettings(blockedPackages = setOf(app), schedules = listOf(asleep, work))
+        assertEquals("Work", decide(settings, app, UsageSnapshot(), now)?.scheduleName)
+    }
 }

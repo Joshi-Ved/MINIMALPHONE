@@ -1,5 +1,7 @@
 package com.example.minimalphone
 
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import com.example.minimalphone.domain.usecase.SiteRules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -27,5 +29,20 @@ class SiteRulesTest {
     fun `leaves other websites alone, even with similar names`() {
         listOf("google.com", "notinstagram.com", "instagram.com.example.org", "netflix.co", "whatsapp.com")
             .forEach { assertEquals(it, emptySet<String>(), SiteRules.packagesFor(it)) }
+    }
+
+    @Test
+    fun `knows which apps have a website`() {
+        assertTrue(SiteRules.hasWebsite("com.reddit.frontpage"))
+        assertFalse(SiteRules.hasWebsite("com.example.unknown"))
+    }
+
+    @Test
+    fun `a sign-in name in the address does not hide the real site`() =
+        assertEquals("reddit.com", SiteRules.hostOf("https://instagram.com@reddit.com/r/all"))
+
+    @Test
+    fun `a dot after the address does not get round a block`() = knownBug("AUDIT-12") {
+        assertEquals(setOf("com.reddit.frontpage"), SiteRules.packagesFor(SiteRules.hostOf("reddit.com./r/all")!!))
     }
 }

@@ -43,4 +43,34 @@ class AggregateUsageUseCaseTest {
         1_000L,
         run(UsageEventRecord(FOREGROUND, "a", 2_000), UsageEventRecord(SHUTDOWN, "android", 3_000)).totalForegroundMillis,
     )
+
+    @Test fun `no events means no usage`() {
+        val usage = run()
+        assertEquals(0L, usage.totalForegroundMillis)
+        assertEquals(emptyMap<String, Long>(), usage.usageByPackage)
+        assertEquals(0, usage.unlockCount)
+    }
+
+    @Test fun `an event out of order never takes time away`() = assertEquals(
+        0L,
+        run(UsageEventRecord(FOREGROUND, "a", 5_000), UsageEventRecord(BACKGROUND, "a", 4_000)).totalForegroundMillis,
+    )
+
+    @Test fun `apps side by side are each counted in full`() = assertEquals(
+        mapOf("a" to 2_000L, "b" to 2_000L),
+        run(
+            UsageEventRecord(FOREGROUND, "a", 2_000), UsageEventRecord(FOREGROUND, "b", 2_000),
+            UsageEventRecord(BACKGROUND, "a", 4_000), UsageEventRecord(BACKGROUND, "b", 4_000),
+        ).usageByPackage,
+    )
+
+    @Test fun `an app stays counted when its second screen opens before the first one pauses`() = knownBug("AUDIT-10") {
+        assertEquals(
+            8_000L,
+            run(
+                UsageEventRecord(FOREGROUND, "a", 2_000), UsageEventRecord(FOREGROUND, "a", 3_000),
+                UsageEventRecord(BACKGROUND, "a", 3_001),
+            ).totalForegroundMillis,
+        )
+    }
 }
