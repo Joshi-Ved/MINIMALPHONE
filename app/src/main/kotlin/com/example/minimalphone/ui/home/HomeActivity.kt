@@ -60,7 +60,12 @@ class HomeActivity : ComponentActivity() {
                             state = it,
                             appListOpen = appListOpen,
                             onAppListOpenChange = { open -> appListOpen = open },
-                            onOpenApp = viewModel::openApp,
+                            actions = AppActions(
+                                open = viewModel::openApp,
+                                toggleFavourite = viewModel::toggleFavourite,
+                                setLimit = viewModel::setAppLimit,
+                                showInfo = viewModel::openAppInfo,
+                            ),
                             onSearchWeb = viewModel::searchWeb,
                             onLockPhone = ::lockPhone,
                             onOpenScreen = ::openScreen,

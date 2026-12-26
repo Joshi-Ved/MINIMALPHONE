@@ -6,8 +6,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -20,7 +22,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import com.example.minimalphone.ui.DashboardScreen
 import com.example.minimalphone.domain.model.AppBlockMode
 import com.example.minimalphone.domain.model.ClockStyle
 import com.example.minimalphone.domain.model.DailyRecord
@@ -33,9 +34,12 @@ import com.example.minimalphone.ui.AppLimitsScreen
 import com.example.minimalphone.ui.AppNavigation
 import com.example.minimalphone.ui.AppSelectionScreen
 import com.example.minimalphone.ui.ClockPickerScreen
+import com.example.minimalphone.ui.DashboardScreen
 import com.example.minimalphone.ui.FavouritesScreen
 import com.example.minimalphone.ui.FocusScreen
 import com.example.minimalphone.ui.HomeSwitchScreen
+import com.example.minimalphone.ui.LimitDialog
+import com.example.minimalphone.ui.MinuteSlider
 import com.example.minimalphone.ui.SchedulesScreen
 import com.example.minimalphone.ui.SetLimitScreen
 import com.example.minimalphone.ui.StatsScreen
@@ -48,15 +52,16 @@ import com.example.minimalphone.ui.theme.FocusLiteTheme
 import com.example.minimalphone.util.todayStamp
 import com.example.minimalphone.viewmodel.FocusViewModel
 import com.example.minimalphone.viewmodel.Screen
+import java.time.DayOfWeek
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.DayOfWeek
-import java.time.LocalDate
 
 /** The app's own screens. The tall display keeps every row on screen, so tests need not scroll. */
 @RunWith(RobolectricTestRunner::class)
@@ -122,7 +127,7 @@ class ScreensTest {
         click("Maps")
         click("Allow only ticked")
         assertEquals(listOf<Any>("maps", AppBlockMode.ALLOW_ONLY_WHITELIST), events)
-        assertEquals("1 apps", distractingSummary(FocusSettings(blockedPackages = setOf("insta"))))
+        assertEquals("1 app", distractingSummary(FocusSettings(blockedPackages = setOf("insta"))))
         assertEquals("None chosen", distractingSummary(FocusSettings()))
         assertEquals("All except 0", distractingSummary(FocusSettings(blockMode = AppBlockMode.ALLOW_ONLY_WHITELIST)))
     }
@@ -130,20 +135,34 @@ class ScreensTest {
     @Test fun `focus starts with the chosen plan`() {
         var plan: Triple<Int, Int, Int>? = null
         var opened: Screen? = null
-        show { FocusScreen(AppUiState(), { focus, rest, rounds -> plan = Triple(focus, rest, rounds) }, {}, { opened = it }) }
+        val switched = mutableListOf<String>()
+        show {
+            FocusScreen(
+                state = AppUiState(),
+                onStart = { focus, rest, rounds -> plan = Triple(focus, rest, rounds) },
+                onEnd = {},
+                onOpen = { opened = it },
+                onPauseChange = { switched += "pause $it" },
+                onAlwaysBlockChange = { switched += "always $it" },
+            )
+        }
         click("45 min")
         click("2")
         click("10 min")
         click("Start 1h 40m session")
         assertEquals(Triple(45, 10, 2), plan)
-        click("Distracting apps")
+        seen("Nothing is blocked until you choose some")
+        click("Choose apps")
         assertEquals(Screen.BLOCK_LIST, opened)
+        click("Pause before opening")
+        click("Always block")
+        assertEquals(listOf("pause true", "always true"), switched)
     }
 
     @Test fun `a running session ends only after confirming`() {
         var ended = 0
         val session = FocusSession(System.currentTimeMillis(), 25, 5, 2)
-        show { FocusScreen(AppUiState(settings = FocusSettings(focusSession = session)), { _, _, _ -> }, { ended++ }, {}) }
+        show { FocusScreen(AppUiState(settings = FocusSettings(focusSession = session)), { _, _, _ -> }, { ended++ }, {}, {}, {}) }
         seen("Focus 1 of 2")
         click("End session")
         click("Keep going")
@@ -159,6 +178,55 @@ class ScreensTest {
         seen("2h 15m")
         click("Save limit")
         assertEquals(135, saved)
+    }
+
+    @Test fun `the buttons beside the slider step to the next round value and stop at the ends`() {
+        var minutes by mutableIntStateOf(37)
+        show { MinuteSlider(minutes, { minutes = it }, step = 15, max = 60, label = "Limit") }
+        fun step(name: String) = compose.onNodeWithContentDescription("15 minutes $name")
+        step("less").performClick()
+        assertEquals(30, minutes)
+        step("less").performClick()
+        step("less").assertIsNotEnabled()
+        repeat(3) { step("more").performClick() }
+        assertEquals(60, minutes)
+        step("more").assertIsNotEnabled()
+    }
+
+    @Test fun `a limit promises only what works without accessibility`() {
+        var accessibility by mutableStateOf(false)
+        val app = InstalledApp("com.instagram.android", "Instagram")
+        show { LimitDialog(app, null, 0, accessibility, protectLocks = true, {}, {}) }
+        compose.onNodeWithText("Until then", substring = true).assertDoesNotExist()
+        accessibility = true
+        seen("Until then, its website is blocked too, and it and FocusLite can't be uninstalled.")
+    }
+
+    @Test fun `ticked apps come first, without moving while they are tapped`() {
+        var settings by mutableStateOf(FocusSettings(blockedPackages = setOf("maps")))
+        show { AppSelectionScreen(apps, settings, { settings = settings.copy(blockedPackages = settings.blockedPackages + it) }, {}, {}) }
+        fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().positionInRoot.y
+        assertTrue(top("Maps") < top("Instagram"))
+        click("Instagram")
+        assertTrue(top("Maps") < top("Instagram"))
+        compose.onNode(hasSetTextAction()).performTextInput("zzz")
+        seen("No app matches “zzz”.")
+    }
+
+    @Test fun `tapping a most used app sets its limit, unless it is essential or locked`() {
+        val saved = mutableListOf<Pair<String, Int?>>()
+        val all = apps + InstalledApp("dialer", "Phone")
+        val state = AppUiState(
+            apps = all, blockableApps = apps, weekByPackage = all.associate { it.packageName to 7_200_000L },
+            settings = FocusSettings(lockedDay = todayStamp(), lockedPackages = setOf("maps")),
+        )
+        show { StatsScreen(state, {}, { name, minutes -> saved += name to minutes }, {}) }
+        compose.onNodeWithText("Phone").assertIsNotEnabled()
+        compose.onNodeWithText("Maps").assertIsNotEnabled()
+        click("Instagram")
+        compose.onNodeWithContentDescription("5 minutes more").performClick()
+        click("Set limit")
+        assertEquals(listOf("insta" to 35), saved)
     }
 
     // The dialog has a text field, which never settles under Robolectric. See ScheduleDialogTest in androidTest.
@@ -177,10 +245,11 @@ class ScreensTest {
         val history = (1L..3L).map { DailyRecord(today.minusDays(it), 30, 1, 60) } + DailyRecord(today, 90, 2, 120)
         var loads = 0
         val state = AppUiState(history = history, apps = apps, weekByPackage = mapOf("insta" to 7_200_000L, "maps" to 1_000L))
-        show { StatsScreen(state, { loads++ }, {}) }
+        show { StatsScreen(state, { loads++ }, { _, _ -> }, {}) }
         seen("1h 30m")
         seen("Today · 2 unlocks")
         seen("Current streak")
+        compose.onAllNodesWithText("3 days").assertCountEquals(2)
         seen("Instagram")
         compose.onNodeWithText("Maps").assertDoesNotExist()
         val yesterday = today.minusDays(1).dayOfWeek.name.lowercase().replaceFirstChar(Char::uppercase)
@@ -191,7 +260,7 @@ class ScreensTest {
 
     @Test fun `stats without access offer the settings page and have no data`() {
         var opened = 0
-        show { StatsScreen(AppUiState(setup = SetupStatus(usageAccess = false)), {}, { opened++ }) }
+        show { StatsScreen(AppUiState(setup = SetupStatus(usageAccess = false)), {}, { _, _ -> }, { opened++ }) }
         seen("No data")
         click("Allow usage access")
         assertEquals(1, opened)
@@ -250,20 +319,27 @@ class ScreensTest {
         val viewModel = FocusViewModel(app)
         show { AppNavigation(viewModel) }
         fun at(screen: Screen) = eventually("$screen opens") { viewModel.uiState.value.screen == screen }
-        click("Settings")
-        at(Screen.SETTINGS)
-        listOf(
-            "Clock" to Screen.CLOCK, "Switch home screen" to Screen.HOME_SWITCH, "Daily limit" to Screen.SET_LIMIT,
-            "App limits" to Screen.APP_LIMITS, "Choose apps" to Screen.BLOCK_LIST, "Schedules" to Screen.SCHEDULES,
-        ).forEach { (row, screen) ->
+        fun openAndReturn(tab: Screen, vararg rows: Pair<String, Screen>) = rows.forEach { (row, screen) ->
             click(row)
             at(screen)
             compose.onNodeWithContentDescription("Back").performClick()
-            at(Screen.SETTINGS)
+            at(tab)
         }
+        openAndReturn(Screen.TODAY, "Daily limit" to Screen.SET_LIMIT, "App limits" to Screen.APP_LIMITS)
+        eventually("the first reading") { viewModel.uiState.value.usage != null }
+        openAndReturn(Screen.TODAY, "Choose distracting apps" to Screen.BLOCK_LIST)
+        click("Focus")
+        at(Screen.FOCUS)
+        openAndReturn(Screen.FOCUS, "Choose apps" to Screen.BLOCK_LIST, "Schedules" to Screen.SCHEDULES)
         click("Pause before opening")
         eventually("the pause is on") { viewModel.uiState.value.settings.pauseEnabled }
-        click("Favourites and gestures")
+        click("Settings")
+        at(Screen.SETTINGS)
+        openAndReturn(Screen.SETTINGS, "Clock" to Screen.CLOCK, "Switch home screen" to Screen.HOME_SWITCH)
+        click("Prevent uninstalling")
+        seen("Allow accessibility access?")
+        click("Not now")
+        click("Favourites, wallpaper and gestures")
         at(Screen.HOME_SETUP)
         listOf("Favourite apps" to Screen.FAVOURITES, "Swipe left" to Screen.SWIPE_LEFT, "Swipe right" to Screen.SWIPE_RIGHT)
             .forEach { (row, screen) ->
@@ -316,9 +392,9 @@ class ScreensTest {
         assertEquals(1, opened)
     }
 
-    @Test fun `accessibility is optional, so its absence is not listed as unfinished setup`() {
+    @Test fun `accessibility and the home screen are optional, so their absence is not listed as unfinished setup`() {
         val viewModel = FocusViewModel(ApplicationProvider.getApplicationContext())
-        show { DashboardScreen(AppUiState(setup = SetupStatus(accessibility = false)), viewModel) }
+        show { DashboardScreen(AppUiState(setup = SetupStatus(accessibility = false, defaultHome = false)), viewModel) }
         compose.onNodeWithText("Finish setting up").assertDoesNotExist()
     }
 }

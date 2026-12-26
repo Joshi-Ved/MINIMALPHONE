@@ -8,7 +8,6 @@ import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.minimalphone.R
 import com.example.minimalphone.appContainer
 import com.example.minimalphone.domain.model.AppBlockMode
 import com.example.minimalphone.domain.model.FocusSchedule
@@ -19,8 +18,8 @@ import com.example.minimalphone.service.FocusTrackingService
 import com.example.minimalphone.ui.state.AppUiState
 import com.example.minimalphone.ui.state.SetupStatus
 import com.example.minimalphone.util.openSettingsPage
+import com.example.minimalphone.util.saveOrWarn
 import com.example.minimalphone.util.setPlainWallpaper
-import com.example.minimalphone.util.trySaving
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -179,10 +178,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun edit(change: suspend () -> Unit) {
-        viewModelScope.launch {
-            if (trySaving("save a change", change)) return@launch
-            Toast.makeText(getApplication(), R.string.save_failed, Toast.LENGTH_LONG).show()
-        }
+        viewModelScope.launch { getApplication<Application>().saveOrWarn(change) }
     }
 
     /** Saves the daily limit and closes the screen it was set on. */

@@ -2,11 +2,13 @@ package com.example.minimalphone.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -17,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -52,7 +55,7 @@ fun SetLimitScreen(
     }
 }
 
-/** Picks a number of minutes from [step] to [max] in jumps of [step]. */
+/** Picks a number of minutes from [step] to [max] in jumps of [step], by dragging or with the two buttons. */
 @Composable
 fun MinuteSlider(
     minutes: Int,
@@ -62,13 +65,29 @@ fun MinuteSlider(
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    Slider(
-        value = minutes.toFloat(),
-        onValueChange = { onChange(((it / step).roundToInt() * step).coerceIn(step, max)) },
-        valueRange = step.toFloat()..max.toFloat(),
-        modifier = modifier.semantics {
-            contentDescription = label
-            stateDescription = formatMinutes(minutes)
-        },
-    )
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        // An older limit may not be a multiple of the step, so the buttons go to the next one that is.
+        StepButton("−", "$step minutes less", enabled = minutes > step) {
+            onChange(((minutes - 1) / step * step).coerceAtLeast(step))
+        }
+        Slider(
+            value = minutes.toFloat(),
+            onValueChange = { onChange(((it / step).roundToInt() * step).coerceIn(step, max)) },
+            valueRange = step.toFloat()..max.toFloat(),
+            modifier = Modifier.weight(1f).semantics {
+                contentDescription = label
+                stateDescription = formatMinutes(minutes)
+            },
+        )
+        StepButton("+", "$step minutes more", enabled = minutes < max) {
+            onChange(((minutes / step + 1) * step).coerceAtMost(max))
+        }
+    }
+}
+
+@Composable
+private fun StepButton(sign: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.semantics { contentDescription = description }, enabled = enabled) {
+        Text(sign, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.headlineMedium)
+    }
 }

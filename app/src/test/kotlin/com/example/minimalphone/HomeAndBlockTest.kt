@@ -41,6 +41,7 @@ import com.example.minimalphone.ui.block.BlockedScreen
 import com.example.minimalphone.ui.block.PauseScreen
 import com.example.minimalphone.ui.clock.Clock
 import com.example.minimalphone.ui.home.HomeActivity
+import com.example.minimalphone.ui.home.AppActions
 import com.example.minimalphone.ui.home.HomeBackground
 import com.example.minimalphone.ui.home.HomeScreen
 import com.example.minimalphone.ui.home.HomeUiState
@@ -82,10 +83,15 @@ class HomeAndBlockTest {
     private fun showHome(settings: FocusSettings = FocusSettings(), usage: HomeUsage = HomeUsage.Ready(30), listOpen: Boolean = false) =
         show {
             HomeScreen(
-                state = HomeUiState(settings, listOf(insta, maps), listOf(maps), usage),
+                state = HomeUiState(settings, listOf(insta, maps), listOf(maps), usage, blockable = setOf("insta", "maps")),
                 appListOpen = listOpen,
                 onAppListOpenChange = { done += "list $it" },
-                onOpenApp = { done += "open $it" },
+                actions = AppActions(
+                    open = { done += "open $it" },
+                    toggleFavourite = { done += "favourite $it" },
+                    setLimit = { name, minutes -> done += "limit $name $minutes" },
+                    showInfo = { done += "info $it" },
+                ),
                 onSearchWeb = { done += "web $it" },
                 onLockPhone = { done += "lock" },
                 onOpenScreen = { done += "screen $it" },
@@ -99,6 +105,29 @@ class HomeAndBlockTest {
         compose.onNodeWithText("All apps").performClick()
         compose.onNodeWithText("Focus").performClick()
         assertEquals(listOf("open maps", "list true", "screen ${Screen.FOCUS}"), done)
+    }
+
+    private fun hold(name: String) = compose.onNodeWithText(name).performTouchInput { longClick() }
+
+    @Test fun `touching and holding an app offers favourites, a limit and app info`() {
+        showHome(FocusSettings(appLimits = mapOf("maps" to 45)), HomeUsage.Ready(90, mapOf("maps" to 40)))
+        hold("Maps")
+        compose.onNodeWithText("Remove from favourites").performClick()
+        hold("Maps")
+        compose.onNodeWithText("App info").performClick()
+        hold("Maps")
+        compose.onNodeWithText("Change limit").performClick()
+        seen("45m a day")
+        compose.onNodeWithContentDescription("5 minutes less").performClick()
+        compose.onNodeWithText("Lock for today").performClick()
+        assertEquals(listOf("favourite maps", "info maps", "limit maps 40"), done)
+    }
+
+    @Test fun `a locked app's limit cannot be changed from the home screen`() {
+        showHome(FocusSettings(lockedDay = todayStamp(), lockedPackages = setOf("maps"), appLimits = mapOf("maps" to 5)))
+        hold("Maps")
+        seen("App info")
+        compose.onNodeWithText("Change limit").assertDoesNotExist()
     }
 
     @Test fun `home says when the limit is reached and an app is locked`() {
@@ -248,7 +277,7 @@ class HomeAndBlockTest {
     }
 
     @Test fun `the main activity opens the requested screen, also when already open`() {
-        ActivityScenario.launch<MainActivity>(MainActivity.intent(app, Screen.SETTINGS)).use { scenario ->
+        ActivityScenario.launch<MainActivity>(MainActivity.intent(app, Screen.TODAY)).use { scenario ->
             compose.waitUntil(15_000) { runCatching { seen("Lock at the daily limit") }.isSuccess }
             scenario.onActivity { it.receive(MainActivity.intent(app, Screen.STATS)) }
             compose.waitUntil(15_000) { runCatching { seen("Current streak") }.isSuccess }

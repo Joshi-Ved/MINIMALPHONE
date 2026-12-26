@@ -1,6 +1,7 @@
 package com.example.minimalphone.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.HorizontalDivider
@@ -56,10 +58,13 @@ fun AppNavigation(viewModel: FocusViewModel) {
                     onStart = viewModel::startSession,
                     onEnd = viewModel::endSession,
                     onOpen = viewModel::open,
+                    onPauseChange = viewModel::setPauseEnabled,
+                    onAlwaysBlockChange = viewModel::setPremiumEnabled,
                 )
                 Screen.STATS -> StatsScreen(
                     state = state,
                     onLoadWeek = viewModel::loadWeek,
+                    onSetLimit = viewModel::setAppLimit,
                     onOpenUsageAccess = viewModel::openUsageAccessSettings,
                 )
                 Screen.SETTINGS -> SettingsScreen(state, viewModel)
@@ -140,6 +145,12 @@ private fun TabBar(current: Screen, onSelect: (Screen) -> Unit) {
                     .heightIn(min = 56.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                if (selected) {
+                    Box(
+                        Modifier.align(Alignment.TopCenter).size(width = 32.dp, height = 3.dp)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge.copy(

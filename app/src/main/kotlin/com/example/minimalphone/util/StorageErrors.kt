@@ -1,6 +1,9 @@
 package com.example.minimalphone.util
 
+import android.content.Context
 import android.util.Log
+import android.widget.Toast
+import com.example.minimalphone.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.retryWhen
@@ -19,6 +22,11 @@ suspend fun trySaving(what: String, save: suspend () -> Unit): Boolean = try {
 } catch (e: IOException) {
     Log.e(TAG, "Could not $what", e)
     false
+}
+
+/** Saves something the user just changed, and tells them if that failed. */
+suspend fun Context.saveOrWarn(save: suspend () -> Unit) {
+    if (!trySaving("save a change", save)) Toast.makeText(this, R.string.save_failed, Toast.LENGTH_LONG).show()
 }
 
 /** Keeps trying to read, instead of ending the process with the error. */

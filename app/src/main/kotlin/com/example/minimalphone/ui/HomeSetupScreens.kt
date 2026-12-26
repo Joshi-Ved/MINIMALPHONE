@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +42,8 @@ import com.example.minimalphone.domain.model.InstalledApp
 import com.example.minimalphone.ui.clock.Clock
 import com.example.minimalphone.ui.components.AppRow
 import com.example.minimalphone.ui.components.LinkRow
+import com.example.minimalphone.ui.components.NoMatches
+import com.example.minimalphone.ui.components.SearchField
 import com.example.minimalphone.ui.components.Section
 import com.example.minimalphone.ui.components.SubScreen
 import com.example.minimalphone.ui.components.SwitchRow
@@ -54,6 +58,11 @@ fun HomeSetupScreen(state: AppUiState, viewModel: FocusViewModel) {
     val home = state.settings.home
     fun appName(packageName: String?) = packageName?.let(state::labelOf) ?: "Nothing"
     var confirmWallpaper by rememberSaveable { mutableStateOf(false) }
+    val changeAccessibility = rememberAccessibilityRequest(
+        isOn = state.setup.accessibility,
+        onOpenSettings = viewModel::openAccessibilitySettings,
+        onTurnOff = viewModel::turnOffAccessibility,
+    )
 
     if (confirmWallpaper) {
         AlertDialog(
@@ -117,15 +126,23 @@ fun HomeSetupScreen(state: AppUiState, viewModel: FocusViewModel) {
             Section(title = "Gestures") {
                 LinkRow("Swipe left", { viewModel.open(Screen.SWIPE_LEFT) }, value = appName(home.swipeLeftPackage))
                 LinkRow("Swipe right", { viewModel.open(Screen.SWIPE_RIGHT) }, value = appName(home.swipeRightPackage))
-                SwitchRow(
-                    title = "Double-tap to lock",
-                    subtitle = if (state.setup.accessibility) null else "Needs accessibility access. See Settings > Accessibility.",
-                    checked = home.doubleTapToLock,
-                    onCheckedChange = { on -> viewModel.updateHome { it.copy(doubleTapToLock = on) } },
-                )
+                if (state.setup.accessibility) {
+                    SwitchRow(
+                        title = "Double-tap to lock",
+                        checked = home.doubleTapToLock,
+                        onCheckedChange = { on -> viewModel.updateHome { it.copy(doubleTapToLock = on) } },
+                    )
+                } else {
+                    LinkRow(
+                        title = "Double-tap to lock",
+                        subtitle = "Needs accessibility access",
+                        value = "Off",
+                        onClick = changeAccessibility,
+                    )
+                }
             }
             Text(
-                text = "Swipe up shows all apps. Touch and hold opens this page.",
+                text = "On the home screen, swipe up for all apps. Touch and hold an app for its options, or an empty spot for this page.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -246,9 +263,13 @@ fun ClockPickerScreen(home: HomeSettings, onUpdate: ((HomeSettings) -> HomeSetti
 @Composable
 fun FavouritesScreen(state: AppUiState, onUpdate: ((HomeSettings) -> HomeSettings) -> Unit, onBack: () -> Unit) {
     val installed = state.apps.map { it.packageName }.toSet()
-    // Drops uninstalled apps, which would otherwise use up places invisibly.
     val chosen = (state.settings.home.favourites ?: state.suggestedFavourites).filter { it in installed }
     val full = chosen.size >= HomeSettings.MAX_FAVOURITES
+    var query by rememberSaveable { mutableStateOf("") }
+    // Favourites come first, but only as of opening the list: a row must not move away as it is tapped.
+    val firstChosen = remember(state.apps.isEmpty()) { chosen }
+    val matching = state.apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
+        .sortedByDescending { it.packageName in firstChosen }
 
     SubScreen("Favourite apps", onBack) {
         Text(
@@ -257,16 +278,17 @@ fun FavouritesScreen(state: AppUiState, onUpdate: ((HomeSettings) -> HomeSetting
             color = MaterialTheme.colorScheme.secondary,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
+        SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        if (matching.isEmpty() && query.isNotBlank()) NoMatches(query)
         LazyColumn {
-            items(state.apps, key = { it.packageName }) { app ->
+            items(matching, key = { it.packageName }) { app ->
                 val checked = app.packageName in chosen
                 val enabled = checked || !full
                 AppRow(
                     packageName = app.packageName,
                     label = app.label,
                     modifier = Modifier.toggleable(checked, enabled, Role.Checkbox) {
-                        val next = if (checked) chosen - app.packageName else chosen + app.packageName
-                        onUpdate { it.copy(favourites = next) }
+                        onUpdate { it.withFavouriteToggled(app.packageName, state.suggestedFavourites, installed) }
                     },
                     trailing = { Checkbox(checked = checked, onCheckedChange = null, enabled = enabled) },
                 )
@@ -289,10 +311,29 @@ fun SwipeAppScreen(
         onBack()
     }
 
+    var query by rememberSaveable { mutableStateOf("") }
+    val matching = apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
+
     SubScreen(title, onBack) {
+        SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        if (matching.isEmpty() && query.isNotBlank()) NoMatches(query)
         LazyColumn {
-            item(key = "nothing") { LinkRow("Nothing", { choose(null) }) }
-            items(apps, key = { it.packageName }) { app ->
+            if (query.isBlank()) {
+                item(key = "nothing") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(selected == null, role = Role.RadioButton) { choose(null) }
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Nothing", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        RadioButton(selected = selected == null, onClick = null)
+                    }
+                }
+            }
+            items(matching, key = { it.packageName }) { app ->
                 val isSelected = app.packageName == selected
                 AppRow(
                     packageName = app.packageName,

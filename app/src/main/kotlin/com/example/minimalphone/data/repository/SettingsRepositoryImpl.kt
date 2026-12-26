@@ -7,7 +7,6 @@ import com.example.minimalphone.domain.model.FocusSession
 import com.example.minimalphone.domain.model.HomeSettings
 import com.example.minimalphone.domain.repository.SettingsRepository
 import com.example.minimalphone.util.todayStamp
-import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
 /** [SettingsRepository] on top of DataStore. Raises limits below one minute to one minute. */
@@ -34,15 +33,11 @@ class SettingsRepositoryImpl(
     }
 
     override suspend fun toggleBlockedPackage(packageName: String) {
-        val current = observeSettings().first().blockedPackages.toMutableSet()
-        if (!current.add(packageName)) current.remove(packageName)
-        settingsDataSource.setBlockedPackages(current)
+        settingsDataSource.toggleBlockedPackage(packageName)
     }
 
     override suspend fun toggleAllowedPackage(packageName: String) {
-        val current = observeSettings().first().allowedPackages.toMutableSet()
-        if (!current.add(packageName)) current.remove(packageName)
-        settingsDataSource.setAllowedPackages(current)
+        settingsDataSource.toggleAllowedPackage(packageName)
     }
 
     override suspend fun clearDailyResetStamp() {

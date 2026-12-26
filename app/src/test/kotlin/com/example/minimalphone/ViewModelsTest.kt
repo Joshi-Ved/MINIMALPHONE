@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import com.example.minimalphone.domain.model.AppBlockMode
 import com.example.minimalphone.domain.model.FocusSchedule
+import com.example.minimalphone.domain.model.HomeSettings
 import com.example.minimalphone.ui.block.BlockActivity
 import com.example.minimalphone.ui.home.HomeUsage
 import com.example.minimalphone.ui.home.HomeViewModel
@@ -16,6 +17,7 @@ import com.example.minimalphone.util.openWebPage
 import com.example.minimalphone.util.searchGoogle
 import com.example.minimalphone.viewmodel.FocusViewModel
 import com.example.minimalphone.viewmodel.Screen
+import java.time.DayOfWeek
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,7 +30,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
-import java.time.DayOfWeek
 
 /** Both view models with the real repositories, plus the helpers that open other apps. */
 @RunWith(RobolectricTestRunner::class)
@@ -174,6 +175,30 @@ class ViewModelsTest {
         main.updateHome { it.copy(favourites = listOf("b", "gone", "a")) }
         eventually("favourites load") { home.uiState.value?.favourites?.map { it.label } == listOf("Beta", "Alpha") }
         assertFalse(home.uiState.value!!.isLocked("a"))
+    }
+
+    @Test fun `the options of an app on the home screen change favourites and limits, and open its info`() {
+        app.installApp("a", "Alpha")
+        app.installApp("b", "Beta")
+        main.updateHome { it.copy(favourites = listOf("gone", "a")) }
+        home.toggleFavourite("b")
+        eventually("b is added and the missing app dropped") { settings.home.favourites == listOf("a", "b") }
+        home.toggleFavourite("a")
+        eventually("a is removed") { settings.home.favourites == listOf("b") }
+        home.setAppLimit("b", 20)
+        eventually("the limit is saved") { settings.appLimits == mapOf("b" to 20) }
+        home.setAppLimit("b", null)
+        eventually("the limit is gone") { settings.appLimits.isEmpty() }
+        home.openAppInfo("b")
+        val opened = shadowOf(app).nextStartedActivity
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS to "package:b", opened.action to opened.dataString)
+    }
+
+    @Test fun `favourites never grow past the maximum`() {
+        val all = (1..8).map { "p$it" }
+        val full = HomeSettings(favourites = all.take(7))
+        assertEquals(all.take(7), full.withFavouriteToggled("p8", emptyList(), all.toSet()).favourites)
+        assertEquals(listOf("p1", "p2"), HomeSettings().withFavouriteToggled("p2", listOf("p1"), all.toSet()).favourites)
     }
 
     @Test fun `home usage says when access is missing and otherwise shows minutes`() = runBlocking {

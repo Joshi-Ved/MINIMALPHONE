@@ -1,6 +1,9 @@
 package com.example.minimalphone.ui.home
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,13 +14,17 @@ import com.example.minimalphone.service.FocusAccessibilityService
 import com.example.minimalphone.service.FocusTrackingService
 import com.example.minimalphone.ui.block.BlockActivity
 import com.example.minimalphone.util.launchApp
+import com.example.minimalphone.util.openSettingsPage
+import com.example.minimalphone.util.saveOrWarn
 import com.example.minimalphone.util.searchGoogle
 import com.example.minimalphone.util.todayStamp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -27,8 +34,8 @@ sealed interface HomeUsage {
     data object Loading : HomeUsage
     /** The user has not granted usage access. */
     data object NoAccess : HomeUsage
-    /** Screen time today, in whole [minutes]. */
-    data class Ready(val minutes: Int) : HomeUsage
+    /** Screen time today, in whole [minutes], and [byApp] in minutes per package. */
+    data class Ready(val minutes: Int, val byApp: Map<String, Int> = emptyMap()) : HomeUsage
 }
 
 /** Everything the home screen draws. [favourites] holds installed apps only. */
@@ -37,6 +44,10 @@ data class HomeUiState(
     val apps: List<InstalledApp>,
     val favourites: List<InstalledApp>,
     val usage: HomeUsage,
+    /** The apps that may get a limit. Leaves out essentials like the dialer. */
+    val blockable: Set<String> = emptySet(),
+    /** Whether FocusLite has accessibility access, which some protections need. */
+    val accessibility: Boolean = false,
 ) {
     /** Whether [packageName] is locked for today. */
     fun isLocked(packageName: String) = settings.isLockedOn(todayStamp(), packageName)
@@ -52,16 +63,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     /** Null until settings have loaded, so the wrong clock never flashes up first. */
     val uiState: StateFlow<HomeUiState?> = combine(
         container.settingsRepository.observeSettings(),
-        container.appsRepository.observeLaunchableApps(),
+        container.appsRepository.observeLaunchableApps().map { it to container.appsRepository.getBlockableApps() },
         suggestedFavourites,
         usage,
-    ) { settings, apps, suggested, usage ->
+    ) { settings, (apps, blockable), suggested, usage ->
         val byPackage = apps.associateBy { it.packageName }
         HomeUiState(
             settings = settings,
             apps = apps,
             favourites = (settings.home.favourites ?: suggested).mapNotNull(byPackage::get),
             usage = usage,
+            blockable = blockable.map { it.packageName }.toSet(),
+            accessibility = FocusAccessibilityService.isEnabled(application),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -73,7 +86,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun refreshUsage() {
         val repository = container.usageRepository
         usage.value = if (repository.hasUsageAccessPermission()) {
-            HomeUsage.Ready(repository.queryTodayUsage().totalForegroundMinutes)
+            val today = repository.queryTodayUsage()
+            HomeUsage.Ready(today.totalForegroundMinutes, today.usageByPackage.mapValues { today.minutesFor(it.key) })
         } else {
             HomeUsage.NoAccess
         }
@@ -84,6 +98,31 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             if (!showBlock(packageName)) getApplication<Application>().launchApp(packageName)
         }
+    }
+
+    /** Adds an app to the favourites, or removes it. */
+    fun toggleFavourite(packageName: String) = edit {
+        val installed = container.appsRepository.getLaunchableApps().map { it.packageName }.toSet()
+        val suggested = container.appsRepository.suggestFavourites()
+        container.settingsRepository.updateHome { it.withFavouriteToggled(packageName, suggested, installed) }
+    }
+
+    /** Sets an app's daily limit, or removes it when [minutes] is null. Locks the app now if it is over already. */
+    fun setAppLimit(packageName: String, minutes: Int?) = edit {
+        val repository = container.settingsRepository
+        repository.setAppLimit(packageName, minutes)
+        if (container.usageRepository.hasUsageAccessPermission()) {
+            container.focusGuard.lockAppsOverLimit(repository.observeSettings().first(), container.usageRepository.queryTodayUsage())
+        }
+    }
+
+    /** Opens Android's page about an app, where it can be uninstalled. */
+    fun openAppInfo(packageName: String) = getApplication<Application>().openSettingsPage(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+    )
+
+    private fun edit(change: suspend () -> Unit) {
+        viewModelScope.launch { getApplication<Application>().saveOrWarn(change) }
     }
 
     /** Searches Google for [query] in the default browser, unless that browser is blocked right now. */

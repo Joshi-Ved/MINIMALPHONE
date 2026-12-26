@@ -111,20 +111,20 @@ You need **JDK 21** and the **Android SDK** with platform 35. Android Studio inc
 
 | Setting | Where | Default | Range or meaning |
 |---|---|---|---|
-| Daily limit | Settings | 2 hours | 15 minutes to 8 hours, for all apps together |
-| Lock at the daily limit | Settings | On | Blocks distracting apps once the daily limit is reached. You can raise the limit at any time. |
-| App limits | Settings | None | 5 minutes to 3 hours per app. The app then locks until midnight. |
-| Prevent uninstalling | Settings | On | While an app is locked, stops it and FocusLite from being removed. Cannot be turned off during a lock. |
-| Distracting apps | Settings > Choose apps | None | Tick apps to block, or switch to ticking the only ones allowed |
-| Pause before opening | Settings | Off | A ten-second wait before a distracting app opens |
-| Schedules | Settings | None | Name, days, start and end. May run past midnight. |
-| Premium: always block | Settings | Off | Keeps distracting apps blocked all the time. It is free. |
+| Daily limit | Today tab | 2 hours | 15 minutes to 8 hours, for all apps together |
+| Lock at the daily limit | Today tab | On | Blocks distracting apps once the daily limit is reached. You can raise the limit at any time. |
+| App limits | Today tab, or touch and hold an app on the home screen | None | 5 minutes to 3 hours per app. The app then locks until midnight. |
+| Prevent uninstalling | Settings | On, once accessibility is on | While an app is locked, stops it and FocusLite from being removed. Cannot be turned off during a lock. |
+| Distracting apps | Focus tab > Choose apps | None | Tick apps to block, or switch to ticking the only ones allowed |
+| Pause before opening | Focus tab | Off | A ten-second wait before a distracting app opens |
+| Schedules | Focus tab | None | Name, days, start and end. May run past midnight. |
+| Always block | Focus tab | Off | Keeps distracting apps blocked all the time |
 | Focus session | Focus tab | Not running | Focus time, break time and number of rounds |
 | Clock | Settings > Clock | Thin | Eight styles, with options for seconds, the date and 24-hour time |
-| Favourite apps | Settings > Favourites and gestures | Suggested | Up to 7 |
-| Show my wallpaper | Settings > Favourites and gestures | On | A plain background when off |
-| Swipe left, swipe right | Settings > Favourites and gestures | Nothing | Opens an app |
-| Double-tap to lock | Settings > Favourites and gestures | Off | Needs accessibility |
+| Favourite apps | Settings > Favourites, wallpaper and gestures | Suggested | Up to 7. You can also touch and hold an app on the home screen. |
+| Show my wallpaper | Settings > Favourites, wallpaper and gestures | On | A plain background when off |
+| Swipe left, swipe right | Settings > Favourites, wallpaper and gestures | Nothing | Opens an app |
+| Double-tap to lock | Settings > Favourites, wallpaper and gestures | Off | Needs accessibility |
 
 ### Locks
 
@@ -371,6 +371,9 @@ data class FocusSettings(
     // Whether any rule could block an app. If not, there is no need to watch which one is open.
     val canBlock: Boolean
 
+    // Whether any app counts as distracting, so that sessions, schedules and the pause have something to block.
+    val hasDistractingApps: Boolean
+
     // Whether any app is locked on [day], a date such as "2026-01-31".
     fun hasLocksOn(day: String): Boolean
 
@@ -404,6 +407,10 @@ data class HomeSettings(
     val doubleTapToLock: Boolean = false,
     val showWallpaper: Boolean = true,
 )
+
+    // Adds [packageName] to the favourites, or removes it if it is one. Starts from [suggested] if the user has
+    // not chosen any, and drops apps missing from [installed], which would use up places invisibly.
+    fun withFavouriteToggled(packageName: String, suggested: List<String>, installed: Set<String>): HomeSettings
 ```
 
 **`domain/model/AppBlockMode.kt`**
@@ -776,11 +783,11 @@ class SettingsDataSource(context: Context)
     // Chooses whether the ticked apps are the blocked ones or the only allowed ones.
     suspend fun setBlockMode(mode: AppBlockMode): Unit
 
-    // Replaces the list used by [AppBlockMode.BLOCK_SELECTED].
-    suspend fun setBlockedPackages(packages: Set<String>): Unit
+    // Adds an app to the list used by [AppBlockMode.BLOCK_SELECTED], or removes it if it is there.
+    suspend fun toggleBlockedPackage(packageName: String): Unit
 
-    // Replaces the list used by [AppBlockMode.ALLOW_ONLY_WHITELIST].
-    suspend fun setAllowedPackages(packages: Set<String>): Unit
+    // Adds an app to the list used by [AppBlockMode.ALLOW_ONLY_WHITELIST], or removes it if it is there.
+    suspend fun toggleAllowedPackage(packageName: String): Unit
 
     // Saves the day the midnight alarm last ran. Nothing reads this yet.
     suspend fun setDailyResetStamp(dateStamp: String): Unit
@@ -1165,6 +1172,9 @@ data class AppUiState(
     val weekByPackage: Map<String, Long>? = null,
 )
 
+    // Whether [packageName] may get a limit, or a different one: not an essential app, and not locked now.
+    fun canLimit(packageName: String): Boolean
+
     // The name of an app, or its package name if it is no longer installed.
     fun labelOf(packageName: String): String
 ```
@@ -1181,8 +1191,8 @@ sealed interface HomeUsage
     // The user has not granted usage access.
     data object NoAccess : HomeUsage
 
-    // Screen time today, in whole [minutes].
-    data class Ready(val minutes: Int) : HomeUsage
+    // Screen time today, in whole [minutes], and [byApp] in minutes per package.
+    data class Ready(val minutes: Int, val byApp: Map<String, Int> = emptyMap()) : HomeUsage
 
 // Everything the home screen draws. [favourites] holds installed apps only.
 data class HomeUiState(
@@ -1190,6 +1200,8 @@ data class HomeUiState(
     val apps: List<InstalledApp>,
     val favourites: List<InstalledApp>,
     val usage: HomeUsage,
+    val blockable: Set<String> = emptySet(),
+    val accessibility: Boolean = false,
 )
 
     // Whether [packageName] is locked for today.
@@ -1203,6 +1215,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application)
 
     // Applies the blocking rules first, so they work here even without the accessibility service.
     fun openApp(packageName: String): Unit
+
+    // Adds an app to the favourites, or removes it.
+    fun toggleFavourite(packageName: String): Unit
+
+    // Sets an app's daily limit, or removes it when [minutes] is null. Locks the app now if it is over already.
+    fun setAppLimit(packageName: String, minutes: Int?): Unit
+
+    // Opens Android's page about an app, where it can be uninstalled.
+    fun openAppInfo(packageName: String): Unit
 
     // Searches Google for [query] in the default browser, unless that browser is blocked right now.
     fun searchWeb(query: String): Unit
@@ -1273,31 +1294,38 @@ FocusLiteTheme {
 **`ui/DashboardScreen.kt`**
 
 ```kotlin
-// The Today tab: what is left to set up, today's screen time and the most used apps.
+// The Today tab: what is left to set up, today's screen time, the limits and the most used apps.
 @Composable fun DashboardScreen(state: AppUiState, viewModel: FocusViewModel): Unit
+
+// "1 day" or "3 days".
+fun formatDays(days: Int): String
 
 // A number with a label under it.
 @Composable fun StatTile(label: String, value: String, modifier: Modifier = Modifier): Unit
 
-// An app with its time, and a bar showing that time next to the most-used app.
+// An app with its time, and a bar showing that time next to the most-used app. [onClick] opens its limit.
 @Composable fun UsageBarRow(
     packageName: String,
     label: String,
     minutes: Int,
     fraction: Float,
     locked: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ): Unit
 ```
 
 **`ui/FocusScreen.kt`**
 
 ```kotlin
-// The Focus tab: plans a session, or shows the running one.
+// The Focus tab: plans a session or shows the running one, and sets which apps distract and when they are
+// blocked.
 @Composable fun FocusScreen(
     state: AppUiState,
     onStart: (focusMinutes: Int, breakMinutes: Int, rounds: Int) -> Unit,
     onEnd: () -> Unit,
     onOpen: (Screen) -> Unit,
+    onPauseChange: (Boolean) -> Unit,
+    onAlwaysBlockChange: (Boolean) -> Unit,
 ): Unit
 
 // A few words on which apps count as distracting, for use beside a setting.
@@ -1311,6 +1339,7 @@ fun distractingSummary(settings: FocusSettings): String
 @Composable fun StatsScreen(
     state: AppUiState,
     onLoadWeek: suspend () -> Unit,
+    onSetLimit: (String, Int?) -> Unit,
     onOpenUsageAccess: () -> Unit,
 ): Unit
 ```
@@ -1331,7 +1360,7 @@ fun distractingSummary(settings: FocusSettings): String
 **`ui/SettingsScreen.kt`**
 
 ```kotlin
-// The Settings tab.
+// The Settings tab: the home screen, protection of locks, and permissions.
 @Composable fun SettingsScreen(state: AppUiState, viewModel: FocusViewModel): Unit
 ```
 
@@ -1341,7 +1370,7 @@ fun distractingSummary(settings: FocusSettings): String
 // Sets the daily limit for all apps together.
 @Composable fun SetLimitScreen(currentLimitMinutes: Int, onSave: (Int) -> Unit, onBack: () -> Unit): Unit
 
-// Picks a number of minutes from [step] to [max] in jumps of [step].
+// Picks a number of minutes from [step] to [max] in jumps of [step], by dragging or with the two buttons.
 @Composable fun MinuteSlider(
     minutes: Int,
     onChange: (Int) -> Unit,
@@ -1357,6 +1386,26 @@ fun distractingSummary(settings: FocusSettings): String
 ```kotlin
 // Sets a daily limit per app. [onSetLimit] gets null minutes when a limit is removed.
 @Composable fun AppLimitsScreen(state: AppUiState, onSetLimit: (String, Int?) -> Unit, onBack: () -> Unit): Unit
+```
+
+**`ui/LimitDialog.kt`**
+
+```kotlin
+// Returns a function that opens [LimitDialog] for an app. [onSetLimit] gets null minutes when a limit is
+// removed.
+@Composable fun rememberLimitEditor(state: AppUiState, onSetLimit: (String, Int?) -> Unit): (String) -> Unit
+
+// Sets, changes or removes one app's daily limit. Without [accessibility], websites and uninstalling cannot be
+// blocked, so nothing is promised about them.
+@Composable fun LimitDialog(
+    app: InstalledApp,
+    currentLimit: Int?,
+    usedToday: Int,
+    accessibility: Boolean,
+    protectLocks: Boolean,
+    onSave: (Int?) -> Unit,
+    onDismiss: () -> Unit,
+): Unit
 ```
 
 **`ui/AppSelectionScreen.kt`**
@@ -1420,12 +1469,20 @@ fun distractingSummary(settings: FocusSettings): String
 **`ui/home/HomeScreen.kt`**
 
 ```kotlin
+// What can be done with an app on the home screen, each by package name.
+class AppActions(
+    val open: (String) -> Unit,
+    val toggleFavourite: (String) -> Unit,
+    val setLimit: (String, Int?) -> Unit,
+    val showInfo: (String) -> Unit,
+)
+
 // The launcher: clock, time left today, favourites, gestures and the searchable list of all apps.
 @Composable fun HomeScreen(
     state: HomeUiState,
     appListOpen: Boolean,
     onAppListOpenChange: (Boolean) -> Unit,
-    onOpenApp: (String) -> Unit,
+    actions: AppActions,
     onSearchWeb: (String) -> Unit,
     onLockPhone: () -> Unit,
     onOpenScreen: (Screen) -> Unit,
@@ -1523,6 +1580,12 @@ FocusLiteTheme {
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
 ): Unit
+
+// One of a few options to pick from. The chosen one is filled, so it stands out without any colour.
+@Composable fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit): Unit
+
+// Shown instead of a list when a search finds nothing.
+@Composable fun NoMatches(query: String): Unit
 
 // A search box with a clear button. [onSearch] runs when the keyboard's search key is pressed.
 @Composable fun SearchField(
@@ -1691,6 +1754,9 @@ fun formatMinuteOfDay(minuteOfDay: Int, use24Hour: Boolean): String
 // home screen. [what] completes the sentence "Could not ..." in the log.
 suspend fun trySaving(what: String, save: suspend () -> Unit): Boolean
 
+// Saves something the user just changed, and tells them if that failed.
+suspend fun Context.saveOrWarn(save: suspend () -> Unit): Unit
+
 // Keeps trying to read, instead of ending the process with the error.
 fun <T> Flow<T>.retryReading(): Flow<T>
 ```
@@ -1731,12 +1797,12 @@ fun Context.setPlainWallpaper(): Boolean
 |---|---|
 | Screen time stays at zero | Allow usage access from the Today tab. Usage before that day may be incomplete. |
 | Google Pay or another payment app refuses to pay | Turn off accessibility for FocusLite and restart the phone. See [Payment apps](#payment-apps). |
-| Apps are not blocked | Check **Usage access** and **Cover blocked apps** under **Settings** in FocusLite. Then check that the app is ticked under **Choose apps**, or has a limit. |
+| Apps are not blocked | Check **Usage access** and **Cover blocked apps** under **Settings** in FocusLite. Then check that the app is ticked under **Focus > Choose apps**, or has a limit. |
 | "Restricted setting" when allowing something | Open FocusLite's info page, tap **⋮**, then **Allow restricted settings**. |
 | Tracking or blocking stops after a while | The phone is closing the app to save power. Set FocusLite's battery use to **Unrestricted**. |
 | A website still opens | Website blocking needs accessibility access. Only Chrome, Chrome Beta, Samsung Internet, Firefox, Edge, Brave, Vivaldi, Opera and DuckDuckGo are supported, and only for well-known apps. |
 | An app is locked and I need it | It opens at midnight. There is no other way, as explained under [Locks](#locks). |
-| My old home screen flashes up when I swipe home | Use **Settings > Favourites and gestures > Use a plain black wallpaper**. |
+| My old home screen flashes up when I swipe home | Use **Settings > Favourites, wallpaper and gestures > Use a plain black wallpaper**. |
 | I cannot switch back to another home screen | FocusLite stays for the first 24 hours after you choose it. |
 | Lint fails with only "25.0.4" | You are on JDK 25. Set `JAVA_HOME` to JDK 21. |
 | "SDK location not found" | Create `local.properties`, as shown in [Setup](#setup). |

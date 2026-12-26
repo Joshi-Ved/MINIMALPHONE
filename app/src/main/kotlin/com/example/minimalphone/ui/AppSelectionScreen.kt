@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ import com.example.minimalphone.domain.model.AppBlockMode
 import com.example.minimalphone.domain.model.FocusSettings
 import com.example.minimalphone.domain.model.InstalledApp
 import com.example.minimalphone.ui.components.AppRow
+import com.example.minimalphone.ui.components.NoMatches
 import com.example.minimalphone.ui.components.SearchField
 import com.example.minimalphone.ui.components.SubScreen
 
@@ -39,6 +41,11 @@ fun AppSelectionScreen(
     val blocking = settings.blockMode == AppBlockMode.BLOCK_SELECTED
     val selected = if (blocking) settings.blockedPackages else settings.allowedPackages
 
+    // Ticked apps come first, but only as of opening the list: a row must not move away as it is tapped.
+    val firstSelected = remember(blocking) { selected }
+    val matching = apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
+        .sortedByDescending { it.packageName in firstSelected }
+
     SubScreen("Distracting apps", onBack) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             listOf(
@@ -49,19 +56,28 @@ fun AppSelectionScreen(
                     selected = settings.blockMode == mode,
                     onClick = { onModeChanged(mode) },
                     shape = SegmentedButtonDefaults.itemShape(index, count = 2),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.primary,
+                        activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 ) { Text(label) }
             }
         }
         Text(
-            text = "Used by focus sessions, schedules and the pause. Calls and system settings always work.",
+            text = if (blocking) {
+                "Tick the apps that distract you. Calls and system settings always work."
+            } else {
+                "Tick the apps you need. All others count as distracting, except calls and system settings."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        if (matching.isEmpty() && query.isNotBlank()) NoMatches(query)
         LazyColumn {
             items(
-                items = apps.filter { it.label.contains(query.trim(), ignoreCase = true) },
+                items = matching,
                 key = { it.packageName },
             ) { app ->
                 val checked = app.packageName in selected

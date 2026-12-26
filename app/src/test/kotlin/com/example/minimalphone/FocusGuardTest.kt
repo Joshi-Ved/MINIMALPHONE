@@ -103,10 +103,20 @@ class FocusGuardTest {
         listOf("what is instagram", "example.com", "reddit.com").forEach { assertNull(it, guard.checkSite(it)) }
     }
 
-    @Test fun `allow-only mode leaves the website of an allowed app open`() = knownBug("AUDIT-06") {
+    @Test fun `allow-only mode leaves the website of an allowed app open`() {
         settings.state.value = FocusSettings(
             blockMode = AppBlockMode.ALLOW_ONLY_WHITELIST, allowedPackages = setOf(insta), focusSession = session(),
         )
         assertNull(runBlocking { guard.checkSite("instagram.com") })
+        // Neither YouTube nor its site was allowed, and YouTube is not even installed.
+        assertEquals("com.google.android.youtube", runBlocking { guard.checkSite("youtube.com") }?.packageName)
+    }
+
+    @Test fun `removing a locked app does not open the website it shares with an installed one`() {
+        val lite = "com.instagram.lite"
+        settings.state.value = FocusSettings(
+            appLimits = mapOf(lite to 5), lockedDay = todayStamp(), lockedPackages = setOf(lite),
+        )
+        assertEquals(lite, runBlocking { guard.checkSite("instagram.com") }?.packageName)
     }
 }

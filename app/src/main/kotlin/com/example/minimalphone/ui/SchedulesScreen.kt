@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -33,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.minimalphone.domain.model.FocusSchedule
 import com.example.minimalphone.domain.model.FocusSettings
+import com.example.minimalphone.ui.components.ChoiceChip
 import com.example.minimalphone.ui.components.LinkRow
 import com.example.minimalphone.ui.components.Section
 import com.example.minimalphone.ui.components.SubScreen
@@ -197,11 +197,9 @@ private fun ScheduleDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DayOfWeek.entries.forEach { day ->
                         val selected = day in draft.days
-                        FilterChip(
-                            selected = selected,
-                            onClick = { draft = draft.copy(days = if (selected) draft.days - day else draft.days + day) },
-                            label = { Text(shortName(day)) },
-                        )
+                        ChoiceChip(shortName(day), selected) {
+                            draft = draft.copy(days = if (selected) draft.days - day else draft.days + day)
+                        }
                     }
                 }
                 if (draft.startMinute == draft.endMinute) Text("Choose different start and end times.")

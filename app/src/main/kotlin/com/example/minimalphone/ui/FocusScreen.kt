@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -28,9 +27,11 @@ import com.example.minimalphone.domain.model.FocusSession
 import com.example.minimalphone.domain.model.FocusSettings
 import com.example.minimalphone.domain.model.PhaseKind
 import com.example.minimalphone.ui.clock.rememberCurrentTime
+import com.example.minimalphone.ui.components.ChoiceChip
 import com.example.minimalphone.ui.components.LinkRow
 import com.example.minimalphone.ui.components.ProgressRing
 import com.example.minimalphone.ui.components.Section
+import com.example.minimalphone.ui.components.SwitchRow
 import com.example.minimalphone.ui.components.TabScreen
 import com.example.minimalphone.ui.state.AppUiState
 import com.example.minimalphone.util.formatCountdown
@@ -38,13 +39,15 @@ import com.example.minimalphone.util.formatMinutes
 import com.example.minimalphone.viewmodel.Screen
 import java.time.ZoneId
 
-/** The Focus tab: plans a session, or shows the running one. */
+/** The Focus tab: plans a session or shows the running one, and sets which apps distract and when they are blocked. */
 @Composable
 fun FocusScreen(
     state: AppUiState,
     onStart: (focusMinutes: Int, breakMinutes: Int, rounds: Int) -> Unit,
     onEnd: () -> Unit,
     onOpen: (Screen) -> Unit,
+    onPauseChange: (Boolean) -> Unit,
+    onAlwaysBlockChange: (Boolean) -> Unit,
 ) {
     val nowMillis = rememberCurrentTime(everySecond = true)
         .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -56,11 +59,34 @@ fun FocusScreen(
         } else {
             SessionSetup(onStart)
         }
-        Section(title = "Blocked while focusing") {
+        Section(title = "Distracting apps") {
+            val settings = state.settings
             LinkRow(
-                title = "Distracting apps",
-                value = distractingSummary(state.settings),
+                title = "Choose apps",
+                subtitle = when {
+                    !settings.hasDistractingApps -> "Nothing is blocked until you choose some"
+                    else -> "Blocked in every focus session"
+                },
+                value = distractingSummary(settings),
                 onClick = { onOpen(Screen.BLOCK_LIST) },
+            )
+            LinkRow(
+                title = "Schedules",
+                subtitle = "Block them at set times, such as bedtime",
+                value = settings.schedules.count { it.enabled }.let { if (it == 0) "Off" else "$it on" },
+                onClick = { onOpen(Screen.SCHEDULES) },
+            )
+            SwitchRow(
+                title = "Pause before opening",
+                subtitle = "Ten seconds to breathe and reconsider",
+                checked = settings.pauseEnabled,
+                onCheckedChange = onPauseChange,
+            )
+            SwitchRow(
+                title = "Always block",
+                subtitle = "Keeps them blocked all the time",
+                checked = settings.premiumEnabled,
+                onCheckedChange = onAlwaysBlockChange,
             )
         }
     }
@@ -69,7 +95,11 @@ fun FocusScreen(
 /** A few words on which apps count as distracting, for use beside a setting. */
 fun distractingSummary(settings: FocusSettings): String = when (settings.blockMode) {
     AppBlockMode.BLOCK_SELECTED ->
-        if (settings.blockedPackages.isEmpty()) "None chosen" else "${settings.blockedPackages.size} apps"
+        when (val count = settings.blockedPackages.size) {
+            0 -> "None chosen"
+            1 -> "1 app"
+            else -> "$count apps"
+        }
     AppBlockMode.ALLOW_ONLY_WHITELIST -> "All except ${settings.allowedPackages.size}"
 }
 
@@ -139,11 +169,7 @@ private fun Choice(title: String, options: List<Int>, selected: Int, onSelect: (
         Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { option ->
-                FilterChip(
-                    selected = option == selected,
-                    onClick = { onSelect(option) },
-                    label = { Text(label(option)) },
-                )
+                ChoiceChip(label(option), selected = option == selected) { onSelect(option) }
             }
         }
     }

@@ -30,7 +30,7 @@ class SmokeTest {
     fun a_setting_changed_on_screen_is_saved() {
         val settings = context.appContainer.settingsRepository
         runBlocking { settings.setPauseEnabled(false) }
-        ActivityScenario.launch<MainActivity>(MainActivity.intent(context, Screen.SETTINGS)).use {
+        ActivityScenario.launch<MainActivity>(MainActivity.intent(context, Screen.FOCUS)).use {
             compose.waitUntilAtLeastOneExists(hasText("Pause before opening"), 15_000)
             compose.onNodeWithText("Pause before opening").performScrollTo().performClick()
             compose.waitUntil(15_000) { runBlocking { settings.observeSettings().first().pauseEnabled } }

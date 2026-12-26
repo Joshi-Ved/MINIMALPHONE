@@ -8,6 +8,7 @@ import com.example.minimalphone.domain.repository.SettingsRepository
 import com.example.minimalphone.domain.repository.UsageRepository
 import com.example.minimalphone.domain.usecase.DecideBlockUseCase
 import com.example.minimalphone.domain.usecase.SiteRules
+import com.example.minimalphone.util.todayStamp
 import com.example.minimalphone.util.trySaving
 import kotlinx.coroutines.flow.first
 import java.time.LocalDateTime
@@ -54,7 +55,11 @@ class FocusGuard(
 
         val settings = settingsRepository.observeSettings().first()
         val usage = usageRepository.queryTodayUsage()
-        return packages.firstNotNullOfOrNull { packageName ->
+        // Instagram and Instagram Lite share a site. The one that is not installed cannot be ticked in the list of
+        // allowed apps, so it must not decide. A locked app still counts, or removing it would open its site.
+        val installed = appsRepository.getLaunchableApps().map { it.packageName }.toSet()
+        val deciding = packages.filter { it in installed || settings.isLockedOn(todayStamp(), it) }
+        return deciding.ifEmpty { packages }.firstNotNullOfOrNull { packageName ->
             decideBlock(settings, packageName, usage, LocalDateTime.now())?.let { SiteBlock(packageName, host, it) }
         }
     }

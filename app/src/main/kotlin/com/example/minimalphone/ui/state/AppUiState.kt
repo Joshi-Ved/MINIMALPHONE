@@ -4,6 +4,7 @@ import com.example.minimalphone.domain.model.DailyRecord
 import com.example.minimalphone.domain.model.FocusSettings
 import com.example.minimalphone.domain.model.InstalledApp
 import com.example.minimalphone.domain.model.UsageSnapshot
+import com.example.minimalphone.util.todayStamp
 import com.example.minimalphone.viewmodel.Screen
 
 /** Which of the phone's own settings FocusLite still needs. */
@@ -31,6 +32,10 @@ data class AppUiState(
     /** Null while loading. */
     val weekByPackage: Map<String, Long>? = null,
 ) {
+    /** Whether [packageName] may get a limit, or a different one: not an essential app, and not locked now. */
+    fun canLimit(packageName: String): Boolean =
+        blockableApps.any { it.packageName == packageName } && !settings.isLockedOn(todayStamp(), packageName)
+
     /** The name of an app, or its package name if it is no longer installed. */
     fun labelOf(packageName: String): String =
         apps.firstOrNull { it.packageName == packageName }?.label ?: packageName

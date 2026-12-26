@@ -26,6 +26,16 @@ data class HomeSettings(
     /** Shows the phone's wallpaper behind the home screen instead of a plain background. */
     val showWallpaper: Boolean = true,
 ) {
+    /**
+     * Adds [packageName] to the favourites, or removes it if it is one. Starts from [suggested] if the user has
+     * not chosen any, and drops apps missing from [installed], which would use up places invisibly.
+     */
+    fun withFavouriteToggled(packageName: String, suggested: List<String>, installed: Set<String>): HomeSettings {
+        val chosen = (favourites ?: suggested).filter { it in installed }
+        val next = if (packageName in chosen) chosen - packageName else chosen + packageName
+        return copy(favourites = next.take(MAX_FAVOURITES))
+    }
+
     companion object {
         const val MAX_FAVOURITES = 7
     }

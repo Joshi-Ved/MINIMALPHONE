@@ -92,7 +92,7 @@ class SettingsRepositoryTest {
         assertEquals(emptySet<String>(), settings().allowedPackages)
     }
 
-    @Test fun `apps ticked at the same moment are all saved`() = knownBug("AUDIT-05") {
+    @Test fun `apps ticked at the same moment are all saved`() {
         val names = (1..20).map { "app$it" }.toSet()
         runBlocking { names.map { launch(Dispatchers.Default) { repository.toggleBlockedPackage(it) } }.joinAll() }
         assertEquals(names, settings().blockedPackages)

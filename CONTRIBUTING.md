@@ -55,7 +55,7 @@ A new rule about **when** something is blocked goes in `DecideBlockUseCase`. New
 
 ### Known bugs
 
-Some tests are wrapped in `knownBug("AUDIT-05") { ... }`. They describe the **right** behaviour for a bug listed in [docs/AUDIT.md](docs/AUDIT.md). When you fix one, its test fails with "seems to be fixed". Remove the wrapper, keep the check, and update the audit.
+Some tests are wrapped in `knownBug("AUDIT-10") { ... }`. They describe the **right** behaviour for a bug listed in [docs/AUDIT.md](docs/AUDIT.md). When you fix one, its test fails with "seems to be fixed". Remove the wrapper, keep the check, and update the audit.
 
 ## Commits
 

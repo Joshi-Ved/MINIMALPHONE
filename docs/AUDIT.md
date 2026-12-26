@@ -2,7 +2,7 @@
 
 Audited on 24 December 2026, at commit `9772c66`. Every Kotlin file, resource, manifest and build file was read.
 
-**The critical finding and five of the six high ones have since been fixed**, except for the remainders named in their entries: AUDIT-01, 02, 03, 04, 07 and 08. AUDIT-11 is partly done and waits for a decision. Of the medium findings, 12, 13 and 20 are fixed and 17 is partly fixed. AUDIT-41 was found later, in daily use, and is fixed. The rest are still open. Each entry describes the code as it was at that commit, and a **Fixed** line says what changed.
+**The critical finding and five of the six high ones have since been fixed**, except for the remainders named in their entries: AUDIT-01, 02, 03, 04, 07 and 08. AUDIT-11 is partly done and waits for a decision. Of the medium findings, 05, 06, 12, 13 and 20 are fixed and 17 is partly fixed. Of the low ones, 23 and 39 are fixed. AUDIT-41 was found later, in daily use, and is fixed. The rest are still open. Each entry describes the code as it was at that commit, and a **Fixed** line says what changed.
 
 The evidence column says how sure each finding is:
 
@@ -20,7 +20,7 @@ The evidence column says how sure each finding is:
 ## What to do next
 
 1. **AUDIT-11**: decide whether FocusLite will be published on Google Play. It questions a core feature.
-2. **AUDIT-05 and 06**: wrong results in everyday use, with tests ready.
+2. **AUDIT-09 and 10**: wrong results in everyday use, with tests ready.
 3. **AUDIT-17**: update the Android Gradle plugin and Kotlin. Gradle itself is done.
 
 ## CRITICAL
@@ -111,6 +111,7 @@ The evidence column says how sure each finding is:
 - **Scenario:** Tap two apps in quick succession on a slow phone.
 - **User sees:** One tick disappears. That app is then not blocked.
 - **Fix:** Toggle inside `dataStore.edit`, as `setAppLimit` already does.
+- **Fixed:** That way, for favourites too.
 
 ### AUDIT-06. "Allow only" blocks the website of an allowed app
 - **Where:** `FocusGuard.checkSite`
@@ -119,6 +120,7 @@ The evidence column says how sure each finding is:
 - **Scenario:** Allow Instagram, start a focus session, open instagram.com.
 - **User sees:** The site blocked, with no setting that allows it. The Facebook and TikTok sites have the same problem.
 - **Fix:** If any app that owns the site is installed, judge the site by the installed ones only.
+- **Fixed:** That way. An uninstalled app that is locked today still counts, so removing it does not open its site.
 
 ### AUDIT-09. Locking an app with a very short name blocks other uninstalls
 - **Where:** `RemovalCheck.appBeingRemoved`
@@ -223,7 +225,7 @@ The evidence column says how sure each finding is:
 | ID | Where | Problem and scenario | Evidence |
 |---|---|---|---|
 | AUDIT-22 | `setDailyResetStamp`, `clearDailyResetStamp`, `lastResetDate`, `R.color.white` | Dead code. The stamp is written every midnight and never read. | Checked: search, lint |
-| AUDIT-23 | `SettingsScreen` | "Premium: always block" is a free switch. Users may think they are being charged. | Code |
+| AUDIT-23 | `SettingsScreen` | "Premium: always block" is a free switch. Users may think they are being charged. **Fixed:** it is called "Always block". | Code |
 | AUDIT-24 | `FocusSession.phaseAt` | Divides by zero for a session of no length before its start. The screens cannot create one, but nothing rejects a damaged record. | Test |
 | AUDIT-25 | `FocusSchedule.decode` | Accepts minute 1500. The Schedules screen would then crash each time it opens. | Test |
 | AUDIT-26 | All screens | Most text is in the code, so the app cannot be translated. "1 apps" and "in 1 minutes" are wrong. | Checked: lint |
@@ -239,7 +241,7 @@ The evidence column says how sure each finding is:
 | AUDIT-36 | `HomeActivity` | Fixed to portrait, so the home screen is letterboxed on tablets. | Checked: lint |
 | AUDIT-37 | `SwissClock` | Redraws every frame while seconds are shown on the home screen. | Code |
 | AUDIT-38 | Manifest | Backup is off and there is no export, so a new phone means starting over. | Code |
-| AUDIT-39 | `FocusAccessibilityService.instance` | If Android starts a new service before ending the old one, the old one clears the new reference and double-tap stops working. | Code |
+| AUDIT-39 | `FocusAccessibilityService.instance` | If Android starts a new service before ending the old one, the old one clears the new reference and double-tap stops working. **Fixed:** it only clears its own. | Code |
 | AUDIT-40 | `FocusViewModel`, `SettingsRepositoryImpl.observeSettings` | Several public functions leave out their return type, so a change inside can alter the public API unnoticed. | Code |
 
 ## What is already good

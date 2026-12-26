@@ -284,17 +284,17 @@ class SettingsDataSource(private val context: Context) {
         }
     }
 
-    /** Replaces the list used by [AppBlockMode.BLOCK_SELECTED]. */
-    suspend fun setBlockedPackages(packages: Set<String>) {
-        dataStore.edit { preferences ->
-            preferences[Keys.BLOCKED_PACKAGES] = packages
-        }
-    }
+    /** Adds an app to the list used by [AppBlockMode.BLOCK_SELECTED], or removes it if it is there. */
+    suspend fun toggleBlockedPackage(packageName: String) = toggle(Keys.BLOCKED_PACKAGES, packageName)
 
-    /** Replaces the list used by [AppBlockMode.ALLOW_ONLY_WHITELIST]. */
-    suspend fun setAllowedPackages(packages: Set<String>) {
+    /** Adds an app to the list used by [AppBlockMode.ALLOW_ONLY_WHITELIST], or removes it if it is there. */
+    suspend fun toggleAllowedPackage(packageName: String) = toggle(Keys.ALLOWED_PACKAGES, packageName)
+
+    /** Reads and writes in one step, so two apps ticked at the same moment are both saved. */
+    private suspend fun toggle(key: Preferences.Key<Set<String>>, packageName: String) {
         dataStore.edit { preferences ->
-            preferences[Keys.ALLOWED_PACKAGES] = packages
+            val current = preferences[key].orEmpty()
+            preferences[key] = if (packageName in current) current - packageName else current + packageName
         }
     }
 

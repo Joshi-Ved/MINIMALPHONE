@@ -38,6 +38,10 @@ data class FocusSettings(
         get() = appLimits.isNotEmpty() || lockedPackages.isNotEmpty() || blockedPackages.isNotEmpty() ||
             blockMode == AppBlockMode.ALLOW_ONLY_WHITELIST
 
+    /** Whether any app counts as distracting, so that sessions, schedules and the pause have something to block. */
+    val hasDistractingApps: Boolean
+        get() = blockMode == AppBlockMode.ALLOW_ONLY_WHITELIST || blockedPackages.isNotEmpty()
+
     /** Whether any app is locked on [day], a date such as "2026-01-31". */
     fun hasLocksOn(day: String): Boolean =
         lockedDay == day && lockedPackages.isNotEmpty() || heldLocks.keys.any(::isHeld)

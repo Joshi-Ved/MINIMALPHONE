@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import com.example.minimalphone.ui.components.AppIcon
 import com.example.minimalphone.ui.components.LinkRow
 import com.example.minimalphone.ui.components.ProgressRing
 import com.example.minimalphone.ui.components.Section
+import com.example.minimalphone.ui.components.SwitchRow
 import com.example.minimalphone.ui.components.TabScreen
 import com.example.minimalphone.ui.state.AppUiState
 import com.example.minimalphone.ui.state.SetupStatus
@@ -69,11 +71,13 @@ import java.time.LocalDate
 // actually read the changed data.  Everything else stays untouched.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** The Today tab: what is left to set up, today's screen time and the most used apps. */
+/** The Today tab: what is left to set up, today's screen time, the limits and the most used apps. */
 @Composable
 fun DashboardScreen(state: AppUiState, viewModel: FocusViewModel) {
+    val editLimit = rememberLimitEditor(state, viewModel::setAppLimit)
+
     TabScreen("Today") {
-        SetupSection(state.setup, viewModel)
+        SetupSection(state, viewModel)
 
         if (state.setup.usageAccess) {
             UsageRing(state)
@@ -81,7 +85,7 @@ fun DashboardScreen(state: AppUiState, viewModel: FocusViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val streak = currentStreak(state.history, LocalDate.now())
                 StatTile("Unlocks", state.usage?.unlockCount?.toString() ?: "–", Modifier.weight(1f))
-                StatTile("Streak", if (streak == 1) "1 day" else "$streak days", Modifier.weight(1f))
+                StatTile("Streak under your limit", formatDays(streak), Modifier.weight(1f))
             }
         }
 
@@ -92,7 +96,28 @@ fun DashboardScreen(state: AppUiState, viewModel: FocusViewModel) {
             }
         }
 
-        state.usage?.let { MostUsed(state, it) }
+        Section(title = "Limits") {
+            val settings = state.settings
+            LinkRow(
+                title = "Daily limit",
+                value = formatMinutes(settings.dailyLimitMinutes),
+                onClick = { viewModel.open(Screen.SET_LIMIT) },
+            )
+            SwitchRow(
+                title = "Lock at the daily limit",
+                subtitle = "Blocks only your distracting apps. You can raise the limit at any time.",
+                checked = settings.lockModeEnabled,
+                onCheckedChange = viewModel::setLockModeEnabled,
+            )
+            LinkRow(
+                title = "App limits",
+                subtitle = "Apps lock until midnight when their time is up",
+                value = if (settings.appLimits.isEmpty()) "None" else settings.appLimits.size.toString(),
+                onClick = { viewModel.open(Screen.APP_LIMITS) },
+            )
+        }
+
+        state.usage?.let { MostUsed(state, it, editLimit) }
     }
 }
 
@@ -123,6 +148,9 @@ private fun UsageRing(state: AppUiState) {
     }
 }
 
+/** "1 day" or "3 days". */
+fun formatDays(days: Int): String = if (days == 1) "1 day" else "$days days"
+
 /** A number with a label under it. */
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
@@ -135,14 +163,14 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MostUsed(state: AppUiState, usage: UsageSnapshot) {
+private fun MostUsed(state: AppUiState, usage: UsageSnapshot, onEditLimit: (String) -> Unit) {
     val top = usage.usageByPackage.entries
         .filter { it.value >= 60_000L }
         .sortedByDescending { it.value }
         .take(5)
     if (top.isEmpty()) return
 
-    Section(title = "Most used") {
+    Section(title = "Most used. Tap an app to limit it.") {
         top.forEach { (packageName, millis) ->
             UsageBarRow(
                 packageName = packageName,
@@ -150,16 +178,27 @@ private fun MostUsed(state: AppUiState, usage: UsageSnapshot) {
                 minutes = (millis / 60_000L).toInt(),
                 fraction = millis / top.first().value.toFloat(),
                 locked = state.settings.isLockedOn(todayStamp(), packageName),
+                onClick = { onEditLimit(packageName) }.takeIf { state.canLimit(packageName) },
             )
         }
     }
 }
 
-/** An app with its time, and a bar showing that time next to the most-used app. */
+/** An app with its time, and a bar showing that time next to the most-used app. [onClick] opens its limit. */
 @Composable
-fun UsageBarRow(packageName: String, label: String, minutes: Int, fraction: Float, locked: Boolean = false) {
+fun UsageBarRow(
+    packageName: String,
+    label: String,
+    minutes: Int,
+    fraction: Float,
+    locked: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = onClick != null, onClickLabel = "Set limit") { onClick?.invoke() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -183,11 +222,16 @@ fun UsageBarRow(packageName: String, label: String, minutes: Int, fraction: Floa
     }
 }
 
-/** Lists only what is still missing, and disappears once everything is set up. */
+/** Lists only what is still missing, and disappears once blocking can work. */
 @Composable
-private fun SetupSection(setup: SetupStatus, viewModel: FocusViewModel) {
-    // Accessibility is left out on purpose: it is optional, and stops payment apps from working.
-    if (setup.copy(accessibility = true) == SetupStatus()) return
+private fun SetupSection(state: AppUiState, viewModel: FocusViewModel) {
+    val setup = state.setup
+    // Waits for the first reading, so it does not flash up before the settings have loaded.
+    val nothingChosen = state.usage != null && !state.settings.hasDistractingApps && state.settings.appLimits.isEmpty()
+    // Accessibility is left out on purpose: it is optional, and stops payment apps from working. The home screen
+    // is optional too, so on its own it does not keep this list open. Settings still offers it.
+    val allowed = setup.copy(accessibility = true, defaultHome = true) == SetupStatus()
+    if (allowed && !nothingChosen) return
 
     val askForNotifications = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -222,6 +266,13 @@ private fun SetupSection(setup: SetupStatus, viewModel: FocusViewModel) {
                         viewModel.openNotificationSettings()
                     }
                 },
+            )
+        }
+        if (nothingChosen) {
+            LinkRow(
+                title = "Choose distracting apps",
+                subtitle = "The ones to block while you focus. Nothing is blocked yet.",
+                onClick = { viewModel.open(Screen.BLOCK_LIST) },
             )
         }
         if (!setup.defaultHome) {

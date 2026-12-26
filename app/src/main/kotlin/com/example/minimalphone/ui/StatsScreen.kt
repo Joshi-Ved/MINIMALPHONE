@@ -45,7 +45,13 @@ import java.util.Locale
 
 /** The Stats tab: the last seven days, streaks and the most used apps. Calls [onLoadWeek] once a day. */
 @Composable
-fun StatsScreen(state: AppUiState, onLoadWeek: suspend () -> Unit, onOpenUsageAccess: () -> Unit) {
+fun StatsScreen(
+    state: AppUiState,
+    onLoadWeek: suspend () -> Unit,
+    onSetLimit: (String, Int?) -> Unit,
+    onOpenUsageAccess: () -> Unit,
+) {
+    val editLimit = rememberLimitEditor(state, onSetLimit)
     val today = LocalDate.now()
     val hasAccess = state.setup.usageAccess
     LaunchedEffect(today, hasAccess) { if (hasAccess) onLoadWeek() }
@@ -63,9 +69,17 @@ fun StatsScreen(state: AppUiState, onLoadWeek: suspend () -> Unit, onOpenUsageAc
 
         WeekChart(state.history, today, state.settings.dailyLimitMinutes)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatTile("Current streak", currentStreak(state.history, today).toString(), Modifier.weight(1f))
-            StatTile("Best streak", bestStreak(state.history, today).toString(), Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatTile("Current streak", formatDays(currentStreak(state.history, today)), Modifier.weight(1f))
+                StatTile("Best streak", formatDays(bestStreak(state.history, today)), Modifier.weight(1f))
+            }
+            Text(
+                text = "A streak counts finished days in a row under your daily limit.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(start = 4.dp),
+            )
         }
 
         val top = state.weekByPackage.orEmpty().entries
@@ -80,6 +94,7 @@ fun StatsScreen(state: AppUiState, onLoadWeek: suspend () -> Unit, onOpenUsageAc
                         label = state.labelOf(packageName),
                         minutes = (millis / 60_000L).toInt(),
                         fraction = millis / top.first().value.toFloat(),
+                        onClick = { editLimit(packageName) }.takeIf { state.canLimit(packageName) },
                     )
                 }
             }
