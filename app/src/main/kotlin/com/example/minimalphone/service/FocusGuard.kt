@@ -8,7 +8,7 @@ import com.example.minimalphone.domain.repository.SettingsRepository
 import com.example.minimalphone.domain.repository.UsageRepository
 import com.example.minimalphone.domain.usecase.DecideBlockUseCase
 import com.example.minimalphone.domain.usecase.SiteRules
-import com.example.minimalphone.util.todayStamp
+import com.example.minimalphone.util.trySaving
 import kotlinx.coroutines.flow.first
 import java.time.LocalDateTime
 
@@ -59,13 +59,17 @@ class FocusGuard(
         }
     }
 
-    /** Records the lock, so it holds until midnight even if the limit is changed later. */
+    /**
+     * Records the lock, so it holds until midnight even if the limit is changed later. It belongs to the
+     * day the usage was measured on, which may have just ended. If saving fails, the next check tries
+     * again, and until then the usage itself still blocks the app.
+     */
     suspend fun lockAppsOverLimit(settings: FocusSettings, usage: UsageSnapshot) {
-        val today = todayStamp()
+        val day = usage.day.toString()
         val newlyOver = settings.appLimits.keys.filter {
-            DecideBlockUseCase.hasUsedUpLimit(settings, it, usage) && !settings.isLockedOn(today, it)
+            DecideBlockUseCase.hasUsedUpLimit(settings, it, usage) && !settings.isLockedOn(day, it)
         }
-        if (newlyOver.isNotEmpty()) settingsRepository.lockForToday(newlyOver.toSet())
+        if (newlyOver.isNotEmpty()) trySaving("lock apps") { settingsRepository.lockOn(usage.day, newlyOver.toSet()) }
     }
 
     /** Waits exactly as long as the allowance lasts, but notices new schedules within 30 seconds. */

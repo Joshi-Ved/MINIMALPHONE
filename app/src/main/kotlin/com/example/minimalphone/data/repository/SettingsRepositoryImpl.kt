@@ -8,6 +8,7 @@ import com.example.minimalphone.domain.model.HomeSettings
 import com.example.minimalphone.domain.repository.SettingsRepository
 import com.example.minimalphone.util.todayStamp
 import kotlinx.coroutines.flow.first
+import java.time.LocalDate
 
 /** [SettingsRepository] on top of DataStore. Raises limits below one minute to one minute. */
 class SettingsRepositoryImpl(
@@ -56,8 +57,8 @@ class SettingsRepositoryImpl(
         settingsDataSource.setAppLimit(packageName, minutes?.coerceAtLeast(1), todayStamp())
     }
 
-    override suspend fun lockForToday(packages: Set<String>) {
-        settingsDataSource.lockPackages(packages, todayStamp())
+    override suspend fun lockOn(day: LocalDate, packages: Set<String>) {
+        settingsDataSource.lockPackages(packages, day)
     }
 
     override suspend fun setProtectLocks(enabled: Boolean) {

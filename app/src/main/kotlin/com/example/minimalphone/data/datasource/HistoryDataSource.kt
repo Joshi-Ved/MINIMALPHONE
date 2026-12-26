@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.example.minimalphone.domain.model.DailyRecord
+import com.example.minimalphone.util.retryReading
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -24,7 +25,7 @@ class HistoryDataSource(context: Context) {
     private val recordsKey = stringSetPreferencesKey("daily_records")
 
     /** All saved days, oldest first, again after every save. Entries that cannot be read are left out. */
-    fun observe(): Flow<List<DailyRecord>> = dataStore.data.map { preferences ->
+    fun observe(): Flow<List<DailyRecord>> = dataStore.data.retryReading().map { preferences ->
         preferences[recordsKey].orEmpty().mapNotNull(DailyRecord::decode).sortedBy { it.date }
     }
 

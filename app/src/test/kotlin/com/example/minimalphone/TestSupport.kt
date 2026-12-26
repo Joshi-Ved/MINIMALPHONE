@@ -13,6 +13,7 @@ import android.content.pm.PackageInfo
 import android.os.Looper
 import android.os.Process
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 
 /** Runs waiting main-thread work until [condition] holds, as repositories do slow work on other threads. */
 fun eventually(what: String, timeoutMillis: Long = 15_000L, condition: () -> Boolean) {
@@ -62,3 +63,9 @@ fun Context.setUsageAccess(allowed: Boolean) = shadowOf(getSystemService(AppOpsM
 
 fun Context.addUsageEvent(name: String, timeMillis: Long, type: Int) =
     shadowOf(getSystemService(UsageStatsManager::class.java)).addEvent(name, timeMillis, type)
+
+/** Makes every later save fail with an IOException, as on a full disk. What was saved before stays readable. */
+fun Context.fillStorage() = listOf("focuslite_settings", "focuslite_history").forEach { name ->
+    // DataStore writes to this file first. A folder with something in it can be neither written nor removed.
+    File(filesDir, "datastore/$name.preferences_pb.tmp/full").mkdirs()
+}

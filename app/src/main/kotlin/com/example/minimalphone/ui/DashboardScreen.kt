@@ -186,7 +186,8 @@ fun UsageBarRow(packageName: String, label: String, minutes: Int, fraction: Floa
 /** Lists only what is still missing, and disappears once everything is set up. */
 @Composable
 private fun SetupSection(setup: SetupStatus, viewModel: FocusViewModel) {
-    if (setup == SetupStatus()) return
+    // Accessibility is left out on purpose: it is optional, and stops payment apps from working.
+    if (setup.copy(accessibility = true) == SetupStatus()) return
 
     val askForNotifications = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -199,15 +200,15 @@ private fun SetupSection(setup: SetupStatus, viewModel: FocusViewModel) {
         if (!setup.usageAccess) {
             LinkRow(
                 title = "Allow usage access",
-                subtitle = "Needed to measure screen time",
+                subtitle = "Needed to measure screen time and block apps",
                 onClick = viewModel::openUsageAccessSettings,
             )
         }
-        if (!setup.accessibility) {
+        if (!setup.coverApps) {
             LinkRow(
-                title = "Turn on app blocking",
-                subtitle = "Enable FocusLite under Accessibility. It sees which app is open, and reads web addresses and uninstall screens to keep locks in place.",
-                onClick = viewModel::openAccessibilitySettings,
+                title = "Allow covering blocked apps",
+                subtitle = "Turn on \"Display over other apps\", so the block screen can open. Without it you only get a notification.",
+                onClick = viewModel::openCoverAppsSettings,
             )
         }
         if (!setup.notifications) {

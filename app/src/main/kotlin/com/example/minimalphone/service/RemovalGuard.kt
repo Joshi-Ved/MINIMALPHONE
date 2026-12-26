@@ -25,6 +25,7 @@ class RemovalGuard(
             ownServiceDescription = context.getString(R.string.accessibility_description).substringBefore('.'),
             uninstallWord = settingsWord("uninstall_text", "Uninstall"),
             forceStopWord = settingsWord("force_stop", "Force stop"),
+            clearStorageWord = settingsWord("clear_user_data_text", "Clear storage"),
         )
     }
 

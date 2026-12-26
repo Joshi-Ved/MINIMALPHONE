@@ -6,8 +6,9 @@ import com.example.minimalphone.domain.model.FocusSession
 import com.example.minimalphone.domain.model.FocusSettings
 import com.example.minimalphone.domain.model.HomeSettings
 import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
 
-/** Everything the user has chosen. Every change is saved before the call returns. */
+/** Everything the user has chosen. Changes are saved before the call returns, and throw an IOException if that fails. */
 interface SettingsRepository {
     /** The current settings, and again after each change. */
     fun observeSettings(): Flow<FocusSettings>
@@ -30,8 +31,8 @@ interface SettingsRepository {
 
     /** Null removes the limit. Does nothing if the app is already locked today. */
     suspend fun setAppLimit(packageName: String, minutes: Int?)
-    /** Locks apps until midnight. There is deliberately no matching unlock. */
-    suspend fun lockForToday(packages: Set<String>)
+    /** Locks apps until [day] ends, or not at all if it is over. There is deliberately no matching unlock. */
+    suspend fun lockOn(day: LocalDate, packages: Set<String>)
     /** Does nothing when turning it off while an app is locked. */
     suspend fun setProtectLocks(enabled: Boolean)
     /** Saves when FocusLite became the home screen, or null if it is not. */

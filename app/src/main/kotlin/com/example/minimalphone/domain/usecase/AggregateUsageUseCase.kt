@@ -3,14 +3,17 @@ package com.example.minimalphone.domain.usecase
 import com.example.minimalphone.domain.model.UsageSnapshot
 
 /** The system events that matter for screen time. */
-enum class UsageEventKind { FOREGROUND, BACKGROUND, UNLOCK, SHUTDOWN }
+enum class UsageEventKind { FOREGROUND, BACKGROUND, UNLOCK, SCREEN_OFF, SHUTDOWN }
 
 /** One system event. [packageName] only matters for the first two kinds. */
 data class UsageEventRecord(val kind: UsageEventKind, val packageName: String, val timeMillis: Long)
 
 /** Turns the raw system event stream for a time window into per-app totals. */
 class AggregateUsageUseCase {
-    /** Adds up [events], which must be oldest first. An app still open at the end counts until [endMillis]. */
+    /**
+     * Adds up [events], which must be oldest first and may begin before [startMillis], though only time
+     * after it counts. An app still open at the end counts until [endMillis].
+     */
     operator fun invoke(
         events: Sequence<UsageEventRecord>,
         startMillis: Long,
@@ -23,12 +26,16 @@ class AggregateUsageUseCase {
         var unlocks = 0
 
         fun close(packageName: String, startedAt: Long, endedAt: Long) {
-            totals[packageName] = (totals[packageName] ?: 0L) + (endedAt - startedAt).coerceAtLeast(0L)
+            totals[packageName] = (totals[packageName] ?: 0L) + (endedAt - maxOf(startedAt, startMillis)).coerceAtLeast(0L)
         }
 
         for (event in events) {
             when (event.kind) {
-                UsageEventKind.UNLOCK -> unlocks++
+                UsageEventKind.UNLOCK -> if (event.timeMillis >= startMillis) unlocks++
+
+                // An app that crashed last night may never have reported closing. Without this it would
+                // seem to have been open since midnight, and could be locked without being used.
+                UsageEventKind.SCREEN_OFF -> if (event.timeMillis < startMillis) openSince.clear()
 
                 UsageEventKind.SHUTDOWN -> {
                     openSince.forEach { (name, startedAt) -> close(name, startedAt, event.timeMillis) }

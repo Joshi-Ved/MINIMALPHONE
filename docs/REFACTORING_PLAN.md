@@ -10,13 +10,13 @@ Five structural changes, chosen because each removes the *cause* of several find
 | 4 | Window events handled in order | 02, 39, 01 for window events | S | Medium: needs trying on phones |
 | 5 | View models that receive what they need | 13, 01 on the screens, part of 32 | M | Low |
 
-**Nothing here has been applied to the app.** The code below was built and tested in a separate copy, with all five changes together:
+**None of these refactorings has been applied to the app.** AUDIT-01, 02, 03, 04, 07 and 08 have since been fixed with smaller, direct changes, so the "Fixes" column shows what each refactoring would also have solved. The code below starts from commit `9772c66`: before applying it, carry over `trySaving`, `heldLocks`, `homeHeldUntil` and the consent screen. It was built and tested in a separate copy, with all five changes together:
 
 - In the full run, 174 of 175 tests passed. The other compared against a reading without a date, and passes after a one-line change to the test.
 - The tests that pin AUDIT-02, 04, 05, 10 and 13 passed without their `knownBug` wrapper, and so did a new test for AUDIT-03. For AUDIT-10 the test had to name the two screens, as the new model needs.
 - It was not tried on a phone.
 
-AUDIT-01 still needs small additions in places these changes do not touch: `MidnightResetReceiver`, `HomeViewModel`, `HomeActivity`, and the watchers' own coroutines.
+On its own, the plan leaves AUDIT-01 open in places these changes do not touch: `MidnightResetReceiver`, `HomeViewModel`, `HomeActivity`, and the watchers' own coroutines.
 
 ---
 

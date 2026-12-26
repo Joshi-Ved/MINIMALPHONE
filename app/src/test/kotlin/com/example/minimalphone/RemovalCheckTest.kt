@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RemovalCheckTest {
-    private val check = RemovalCheck("FocusLite", "FocusLite sees which app is open", "Uninstall", "Force stop")
+    private val check = RemovalCheck("FocusLite", "FocusLite sees which app is open", "Uninstall", "Force stop", "Clear storage")
 
     private fun removing(source: Source, vararg texts: String, screen: String = "") =
         check.appBeingRemoved(source, screen, texts.toList(), lockedLabels = setOf("Instagram"))
@@ -53,7 +53,8 @@ class RemovalCheckTest {
     }
 
     @Test
-    fun `clearing FocusLite's storage counts as removing its locks`() = knownBug("AUDIT-07") {
+    fun `clearing FocusLite's storage counts as removing its locks`() {
         assertEquals("FocusLite", removing(Source.SETTINGS, "Storage", "FocusLite", "Clear storage", "Clear cache"))
+        assertNull("another app's storage", removing(Source.SETTINGS, "Storage", "Instagram", "Clear storage", "Clear cache"))
     }
 }

@@ -25,8 +25,9 @@ FocusLite is an Android home screen that helps you use your phone less. It measu
         |                     |                                 | opens
 +- Always running ------------+---------------------------------+------------+
 |       |      FocusTrackingService             FocusAccessibilityService    |
-|       |      every 15 seconds: history,       sees which app or website    |
-|       |      locks, focus sessions            is open                      |
+|       |      every 15 seconds: history,       optional: websites, and      |
+|       |      locks, sessions. Every second:   guarding locks               |
+|       |      which app is in front                                         |
 |       |            |                               |            |          |
 |       +------------+------> FocusGuard <-----------+      RemovalGuard     |
 |                    "may this be open right now?"          "is a lock being |
@@ -50,8 +51,8 @@ FocusLite is an Android home screen that helps you use your phone less. It measu
 
 **What happens when you open an app:**
 
-1. Android tells `FocusAccessibilityService` that a new window is open.
-2. The service asks `FocusGuard`, which reads your settings and today's usage.
+1. `FrontAppWatcher`, part of `FocusTrackingService`, sees in Android's usage events that a new app is in front. It looks every second. If you turned on accessibility, `FocusAccessibilityService` notices it at once instead.
+2. The watcher asks `FocusGuard`, which reads your settings and today's usage.
 3. `DecideBlockUseCase` applies the rules, strictest first: app limit, focus session, schedule, daily limit, always block, pause.
 4. If one applies, `BlockActivity` covers the app and says why. If not, the guard says when to check again.
 
@@ -86,12 +87,14 @@ You need **JDK 21** and the **Android SDK** with platform 35. Android Studio inc
 
    | Step | Needed for | Without it |
    |---|---|---|
-   | Usage access | Measuring screen time | No limits, history or statistics |
-   | Accessibility | Covering blocked apps and websites | Blocking works only for apps opened from FocusLite's home screen |
+   | Usage access | Measuring screen time and blocking apps | No limits, history or statistics |
+   | Display over other apps | Opening the block screen. FocusLite never draws over an app. | A notification instead of the block screen, except for apps opened from FocusLite's home screen |
    | Notifications | Limit and session alerts | Everything else still works |
    | Home screen | The launcher | Optional |
 
-   On Android 13 and newer, an app installed from a file may show "Restricted setting" at the accessibility step. Open the app's info page, tap **⋮**, and choose **Allow restricted settings**.
+   On Android 13 and newer, an app installed from a file may show "Restricted setting" at one of these steps. Open the app's info page, tap **⋮**, and choose **Allow restricted settings**.
+
+   **Accessibility is optional**, under **Settings > Accessibility**. It adds website blocking, uninstall protection, double-tap to lock, and keeping FocusLite as the home screen for its first day. Leave it off if you use payment apps: see [Payment apps](#payment-apps).
 
 ### Run the checks
 
@@ -127,6 +130,18 @@ You need **JDK 21** and the **Android SDK** with platform 35. Android Studio inc
 
 An app that reaches **its own** limit locks until midnight. Nothing in FocusLite can undo this, including raising the limit. Do not set a limit on a messaging, banking, travel or health app that you may need in a hurry. Only calls, system settings, keyboards and home screens can never be blocked.
 
+### Payment apps
+
+Google Pay in India [pauses payments](https://support.google.com/pay/india/answer/17165523?hl=en) while an app it does not recognise has accessibility access, because scams use that access to control phones. Other payment and banking apps may do the same. FocusLite blocks apps without it, so leave it off.
+
+If payments are refused already:
+
+1. Turn it off under **Settings > Accessibility** in FocusLite.
+2. Restart the phone. Google Pay asks for this.
+3. If a payment app complains about apps displayed over others, also turn off **Settings > Cover blocked apps**. You then get a notification instead of the block screen.
+
+FocusLite does not claim to be an accessibility tool to get past this check. It is not one, and the check protects you.
+
 ### For builds
 
 | Name | Kind | Default | Use |
@@ -142,8 +157,9 @@ GitHub also needs a `staging` environment holding the signing secrets and a `pro
 
 | Permission | Why |
 |---|---|
-| `PACKAGE_USAGE_STATS` | Measures screen time |
-| `BIND_ACCESSIBILITY_SERVICE` | Sees which app is open, and reads addresses in browsers |
+| `PACKAGE_USAGE_STATS` | Measures screen time and sees which app is in front |
+| `SYSTEM_ALERT_WINDOW` | Opens the block screen while another app is in front |
+| `BIND_ACCESSIBILITY_SERVICE` | Optional. Blocks websites and guards locks. Off by default. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | Tracks all day |
 | `RECEIVE_BOOT_COMPLETED` | Starts again after a restart |
 | `POST_NOTIFICATIONS` | Alerts |
@@ -210,7 +226,7 @@ class DecideBlockUseCase
 
 ```kotlin
 // The system events that matter for screen time.
-enum class UsageEventKind { FOREGROUND, BACKGROUND, UNLOCK, SHUTDOWN }
+enum class UsageEventKind { FOREGROUND, BACKGROUND, UNLOCK, SCREEN_OFF, SHUTDOWN }
 
 // One system event. [packageName] only matters for the first two kinds.
 data class UsageEventRecord(val kind: UsageEventKind, val packageName: String, val timeMillis: Long)
@@ -218,7 +234,8 @@ data class UsageEventRecord(val kind: UsageEventKind, val packageName: String, v
 // Turns the raw system event stream for a time window into per-app totals.
 class AggregateUsageUseCase
 
-    // Adds up [events], which must be oldest first. An app still open at the end counts until [endMillis].
+    // Adds up [events], which must be oldest first and may begin before [startMillis], though only time after
+    // it counts. An app still open at the end counts until [endMillis].
     operator fun invoke(
         events: Sequence<UsageEventRecord>,
         startMillis: Long,
@@ -247,12 +264,13 @@ object SiteRules
 
 ```kotlin
 // Recognises system screens that would get rid of a lock before midnight: uninstalling an app, and
-// force-stopping FocusLite or turning off its accessibility service.
+// force-stopping FocusLite, clearing its storage or turning off its accessibility service.
 class RemovalCheck(
     ownLabel: String,
     ownServiceDescription: String,
     uninstallWord: String,
     forceStopWord: String,
+    clearStorageWord: String,
 )
 
     // The kind of system app a screen belongs to, which decides how strictly its text is matched.
@@ -340,19 +358,27 @@ data class FocusSettings(
     val appLimits: Map<String, Int> = emptyMap(),
     val lockedDay: String = "",
     val lockedPackages: Set<String> = emptySet(),
+    val heldLocks: Map<String, Long> = emptyMap(),
     val protectLocks: Boolean = true,
     val pauseEnabled: Boolean = false,
     val schedules: List<FocusSchedule> = emptyList(),
     val focusSession: FocusSession? = null,
     val home: HomeSettings = HomeSettings(),
     val homeSinceMillis: Long? = null,
+    val homeHeldUntil: Long? = null,
 )
+
+    // Whether any rule could block an app. If not, there is no need to watch which one is open.
+    val canBlock: Boolean
 
     // Whether any app is locked on [day], a date such as "2026-01-31".
     fun hasLocksOn(day: String): Boolean
 
     // Whether [packageName] is locked on [day], a date such as "2026-01-31".
     fun isLockedOn(day: String, packageName: String): Boolean
+
+    // When FocusLite may be replaced as the home screen, or null if that is allowed at [nowMillis].
+    fun homeKeptUntil(nowMillis: Long = System.currentTimeMillis()): Long?
 
     // Apps that the daily limit, focus sessions, schedules and the breathing pause apply to.
     fun isDistracting(packageName: String): Boolean
@@ -446,15 +472,23 @@ data class FocusSchedule(
 **`domain/model/UsageSnapshot.kt`**
 
 ```kotlin
-// Screen time over one period, usually a day. It does not say which day it belongs to.
+// Screen time on [day]. Whatever is decided from it, such as a lock, belongs to that day too.
 data class UsageSnapshot(
     val totalForegroundMillis: Long = 0L,
     val usageByPackage: Map<String, Long> = emptyMap(),
     val unlockCount: Int = 0,
+    val day: LocalDate = LocalDate.now(),
 )
 
     // Whole minutes spent in [packageName], rounded down. Zero for an app that was not used.
     fun minutesFor(packageName: String): Int
+```
+
+**`domain/model/FrontScreen.kt`**
+
+```kotlin
+// The screen the user is looking at: its app, and the class of the screen itself.
+data class FrontScreen(val packageName: String, val screenName: String)
 ```
 
 **`domain/model/DailyRecord.kt`**
@@ -511,7 +545,8 @@ class AppContainer(context: Context)
 **`domain/repository/SettingsRepository.kt`**
 
 ```kotlin
-// Everything the user has chosen. Every change is saved before the call returns.
+// Everything the user has chosen. Changes are saved before the call returns, and throw an IOException if that
+// fails.
 interface SettingsRepository
 
     // The current settings, and again after each change.
@@ -544,8 +579,8 @@ interface SettingsRepository
     // Null removes the limit. Does nothing if the app is already locked today.
     suspend fun setAppLimit(packageName: String, minutes: Int?): Unit
 
-    // Locks apps until midnight. There is deliberately no matching unlock.
-    suspend fun lockForToday(packages: Set<String>): Unit
+    // Locks apps until [day] ends, or not at all if it is over. There is deliberately no matching unlock.
+    suspend fun lockOn(day: LocalDate, packages: Set<String>): Unit
 
     // Does nothing when turning it off while an app is locked.
     suspend fun setProtectLocks(enabled: Boolean): Unit
@@ -586,6 +621,10 @@ interface UsageRepository
 
     // Android only keeps the detailed events behind this for about a week.
     suspend fun queryUsageOn(date: LocalDate): UsageSnapshot
+
+    // The screen in front now, or null if there is none. Reads events from [sinceMillis] on; [previous] is what
+    // was in front then, and is returned if nothing has changed.
+    suspend fun screenInFront(sinceMillis: Long, previous: FrontScreen?): FrontScreen?
 ```
 
 **`domain/repository/StatsRepository.kt`**
@@ -701,8 +740,8 @@ class SettingsDataSource(context: Context)
     // lock has no way out until midnight, and this is where that rule is enforced.
     suspend fun setAppLimit(packageName: String, minutes: Int?, today: String): Unit
 
-    // Adds [packages] to the apps locked on [today]. Locks from any other day are dropped.
-    suspend fun lockPackages(packages: Set<String>, today: String): Unit
+    // Locks [packages] until [day] ends. Does nothing if it is over, so a late check cannot lock the next day.
+    suspend fun lockPackages(packages: Set<String>, day: LocalDate): Unit
 
     // Cannot be turned off while an app is locked, as that would be a way out of the lock.
     suspend fun setProtectLocks(enabled: Boolean, today: String): Unit
@@ -802,8 +841,12 @@ class UsageStatsDataSource(context: Context)
     // Opens Android's usage access page.
     fun openUsageAccessSettings(): Unit
 
-    // Totals for [trackedPackages] between two times. Slow for a full day, so call it off the main thread.
+    // Totals for [trackedPackages] between two times. Also reads the hours before, to find apps that were
+    // already open at the start. Slow for a full day, so call it off the main thread.
     fun queryUsageEvents(startMillis: Long, endMillis: Long, trackedPackages: Set<String>): UsageSnapshot
+
+    // The screen in front after the events since [sinceMillis], when [previous] was in front before them.
+    fun screenInFront(sinceMillis: Long, previous: FrontScreen?): FrontScreen?
 ```
 
 </details>
@@ -850,7 +893,9 @@ class FocusGuard(
     // Blocks an app's website whenever the app is blocked, even if it has been uninstalled.
     suspend fun checkSite(address: String): SiteBlock?
 
-    // Records the lock, so it holds until midnight even if the limit is changed later.
+    // Records the lock, so it holds until midnight even if the limit is changed later. It belongs to the day the
+    // usage was measured on, which may have just ended. If saving fails, the next check tries again, and until
+    // then the usage itself still blocks the app.
     suspend fun lockAppsOverLimit(settings: FocusSettings, usage: UsageSnapshot): Unit
 ```
 
@@ -864,11 +909,39 @@ class FocusTrackingService : Service()
     fun start(context: Context): Unit
 ```
 
+**`service/FrontAppWatcher.kt`**
+
+```kotlin
+// Blocks apps without accessibility access, by asking Android every second which app is in front. This is the
+// normal way: Google Pay refuses to pay while an app it does not recognise has accessibility access. It steps
+// aside while [FocusAccessibilityService] runs, which notices apps at once.
+class FrontAppWatcher(
+    context: Context,
+    settingsRepository: SettingsRepository,
+    usageRepository: UsageRepository,
+    focusGuard: FocusGuard,
+    onCouldNotCover: (packageName: String, blockScreen: Intent) -> Unit,
+)
+
+    // Watches until cancelled.
+    suspend fun run(): Unit
+
+    // Looks once, and returns how long to wait before looking again.
+    suspend fun check(): Long
+```
+
 **`service/FocusAccessibilityService.kt`**
 
 ```kotlin
-// Sees which app opens, and covers it when a rule blocks it. Also guards locks and the first home day.
+// Optional. Blocks apps the moment they open, blocks websites, and guards locks and the first home day. Without
+// it, [FrontAppWatcher] blocks apps.
 class FocusAccessibilityService : AccessibilityService()
+
+    // Whether Android has started this service.
+    fun isRunning(): Boolean
+
+    // Gives up accessibility access. Only the user can turn it on again, in Android's settings.
+    fun turnOff(): Unit
 
     // Turns the screen off. Returns false if the accessibility service is not running.
     fun lockScreen(): Boolean
@@ -1006,6 +1079,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application)
     // Opens Android's usage access page.
     fun openUsageAccessSettings(): Unit
 
+    // Opens Android's "Display over other apps" page, which also decides whether the block screen may open.
+    fun openCoverAppsSettings(): Unit
+
+    // Gives up accessibility access, so that payment apps work. Blocking apps goes on without it.
+    fun turnOffAccessibility(): Unit
+
     // Opens Android's accessibility page.
     fun openAccessibilitySettings(): Unit
 
@@ -1067,6 +1146,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application)
 // Which of the phone's own settings FocusLite still needs.
 data class SetupStatus(
     val usageAccess: Boolean = true,
+    val coverApps: Boolean = true,
     val accessibility: Boolean = true,
     val notifications: Boolean = true,
     val defaultHome: Boolean = true,
@@ -1233,6 +1313,19 @@ fun distractingSummary(settings: FocusSettings): String
     onLoadWeek: suspend () -> Unit,
     onOpenUsageAccess: () -> Unit,
 ): Unit
+```
+
+**`ui/AccessibilityConsent.kt`**
+
+```kotlin
+// Returns what to do when the user taps "Accessibility". While it is off, this first says what the access is
+// for and what it costs, and opens Android's page only if the user agrees. While it is on, it offers to turn it
+// off.
+@Composable fun rememberAccessibilityRequest(
+    isOn: Boolean,
+    onOpenSettings: () -> Unit,
+    onTurnOff: () -> Unit,
+): () -> Unit
 ```
 
 **`ui/SettingsScreen.kt`**
@@ -1591,6 +1684,17 @@ fun formatDayAndTime(millis: Long, use24Hour: Boolean, zoneId: ZoneId = ZoneId.s
 fun formatMinuteOfDay(minuteOfDay: Int, use24Hour: Boolean): String
 ```
 
+**`util/StorageErrors.kt`**
+
+```kotlin
+// Runs [save] and returns whether it worked. A full disk must not end the process, which is also the phone's
+// home screen. [what] completes the sentence "Could not ..." in the log.
+suspend fun trySaving(what: String, save: suspend () -> Unit): Boolean
+
+// Keeps trying to read, instead of ending the process with the error.
+fun <T> Flow<T>.retryReading(): Flow<T>
+```
+
 **`util/AppLauncher.kt`**
 
 ```kotlin
@@ -1602,6 +1706,9 @@ fun Context.searchGoogle(query: String, browser: String?): Boolean
 
 // Opens [url] in [browser], or in the default app if that is null. Returns false if nothing can open it.
 fun Context.openWebPage(url: String, browser: String?): Boolean
+
+// Opens a page of Android's settings, or the main settings with a hint if this phone does not have that page.
+fun Context.openSettingsPage(page: Intent): Unit
 
 // Shows the phone's home screen, whichever launcher that is.
 fun Context.goHome(): Unit
@@ -1623,10 +1730,11 @@ fun Context.setPlainWallpaper(): Boolean
 | Problem | Try this |
 |---|---|
 | Screen time stays at zero | Allow usage access from the Today tab. Usage before that day may be incomplete. |
-| Apps are not blocked | Check **Settings > Accessibility** in FocusLite. Some phones turn it off after an update. Then check that the app is ticked under **Choose apps**, or has a limit. |
-| "Restricted setting" when turning on accessibility | Open FocusLite's info page, tap **⋮**, then **Allow restricted settings**. |
+| Google Pay or another payment app refuses to pay | Turn off accessibility for FocusLite and restart the phone. See [Payment apps](#payment-apps). |
+| Apps are not blocked | Check **Usage access** and **Cover blocked apps** under **Settings** in FocusLite. Then check that the app is ticked under **Choose apps**, or has a limit. |
+| "Restricted setting" when allowing something | Open FocusLite's info page, tap **⋮**, then **Allow restricted settings**. |
 | Tracking or blocking stops after a while | The phone is closing the app to save power. Set FocusLite's battery use to **Unrestricted**. |
-| A website still opens | Only Chrome, Chrome Beta, Samsung Internet, Firefox, Edge, Brave, Vivaldi, Opera and DuckDuckGo are supported, and only for well-known apps. |
+| A website still opens | Website blocking needs accessibility access. Only Chrome, Chrome Beta, Samsung Internet, Firefox, Edge, Brave, Vivaldi, Opera and DuckDuckGo are supported, and only for well-known apps. |
 | An app is locked and I need it | It opens at midnight. There is no other way, as explained under [Locks](#locks). |
 | My old home screen flashes up when I swipe home | Use **Settings > Favourites and gestures > Use a plain black wallpaper**. |
 | I cannot switch back to another home screen | FocusLite stays for the first 24 hours after you choose it. |

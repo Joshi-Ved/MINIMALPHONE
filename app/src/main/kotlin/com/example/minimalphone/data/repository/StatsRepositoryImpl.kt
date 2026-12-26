@@ -5,6 +5,7 @@ import com.example.minimalphone.domain.model.DailyRecord
 import com.example.minimalphone.domain.model.UsageSnapshot
 import com.example.minimalphone.domain.repository.StatsRepository
 import com.example.minimalphone.domain.repository.UsageRepository
+import com.example.minimalphone.util.trySaving
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -21,8 +22,8 @@ class StatsRepositoryImpl(
 
     override fun observeHistory(): Flow<List<DailyRecord>> = historyDataSource.observe()
 
-    override suspend fun record(today: UsageSnapshot, limitMinutes: Int) = mutex.withLock {
-        val date = LocalDate.now()
+    override suspend fun record(today: UsageSnapshot, limitMinutes: Int): Unit = mutex.withLock {
+        val date = today.day
         val records = historyDataSource.observe().first().associateBy { it.date }.toMutableMap()
         val todayRecord = DailyRecord(date, today.totalForegroundMinutes, today.unlockCount, limitMinutes)
         if (records[date] == todayRecord) return@withLock
@@ -45,7 +46,8 @@ class StatsRepositoryImpl(
             }
         }
         records[date] = todayRecord
-        historyDataSource.save(records.values.toList())
+        // The next call tries again.
+        trySaving("save today's record") { historyDataSource.save(records.values.toList()) }
     }
 
     override suspend fun queryWeekByPackage(): Map<String, Long> {

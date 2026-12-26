@@ -2,7 +2,7 @@
 
 Audited on 24 December 2026, at commit `9772c66`. Every Kotlin file, resource, manifest and build file was read.
 
-**No bug listed here has been fixed.** The audit pass added tests, documentation and CI, and left the app's behaviour as it was.
+**The critical finding and five of the six high ones have since been fixed**, except for the remainders named in their entries: AUDIT-01, 02, 03, 04, 07 and 08. AUDIT-11 is partly done and waits for a decision. Of the medium findings, 12, 13 and 20 are fixed and 17 is partly fixed. AUDIT-41 was found later, in daily use, and is fixed. The rest are still open. Each entry describes the code as it was at that commit, and a **Fixed** line says what changed.
 
 The evidence column says how sure each finding is:
 
@@ -13,27 +13,26 @@ The evidence column says how sure each finding is:
 | Severity | Count | Meaning here |
 |---|---|---|
 | CRITICAL | 1 | The phone's home screen stops working |
-| HIGH | 6 | A lock can be escaped or hits the wrong time or app, or a release is impossible |
+| HIGH | 7 | A lock can be escaped or hits the wrong time or app, or a release is impossible |
 | MEDIUM | 14 | Wrong in realistic use, with limited damage or a workaround |
 | LOW | 19 | Rare, cosmetic, or a cost to maintainers |
 
-## Fix these first
+## What to do next
 
-1. **AUDIT-01**: a full disk makes the home screen crash again and again.
-2. **AUDIT-03**: an app can be locked for a whole day it was never used on, with no way out.
-3. **AUDIT-02**: a block screen can cover the wrong app.
-4. **AUDIT-04, 07, 08**: three easy ways round the limits.
-5. **AUDIT-11**: settle this before any work aimed at Google Play. It questions a core feature.
+1. **AUDIT-11**: decide whether FocusLite will be published on Google Play. It questions a core feature.
+2. **AUDIT-05 and 06**: wrong results in everyday use, with tests ready.
+3. **AUDIT-17**: update the Android Gradle plugin and Kotlin. Gradle itself is done.
 
 ## CRITICAL
 
 ### AUDIT-01. A storage error crashes the launcher in a loop
 - **Where:** `FocusTrackingService.startPollingLoop`, `FocusAccessibilityService.scope`, `MidnightResetReceiver`, `FocusViewModel.edit`
-- **Evidence:** Test (`a full or unwritable disk surfaces as an IOException`) for the exception. Code for the crash: the app has no exception handler anywhere.
+- **Evidence:** Test (`a full or unwritable disk surfaces as an IOException`) for the exception. Later confirmed on an Android 15 emulator with a full disk: five crashes in 30 seconds.
 - **Why:** DataStore throws `IOException` when it cannot write. Its corruption handler covers damaged files only. Nothing catches the exception, so it ends the process. The launcher, the tracker and the blocker share that process.
 - **Scenario:** The phone's storage is full. Within a minute the tracker records new usage, the write fails, and the process dies. Android restarts it and the same thing happens.
 - **User sees:** The home screen flashing or "FocusLite keeps stopping", on a phone whose home screen *is* FocusLite.
 - **Fix:** Catch and log `IOException` inside the polling loop, once per round, and give each scope a `CoroutineExceptionHandler`. Show a "storage is full" message for changes the user makes.
+- **Fixed:** Failed saves are logged and tried again at the next check (`trySaving`), and failed reads are repeated. An app over its limit is still blocked when its lock cannot be saved. A change made on screen that cannot be saved says so. Tests cover the tracker, the blocker and the settings screens. On the same emulator, saves were refused, FocusLite kept running and the locked app stayed blocked.
 
 ## HIGH
 
@@ -44,6 +43,7 @@ The evidence column says how sure each finding is:
 - **Scenario:** Open a blocked app and press Home straight away, just after installing an app or when the one-minute cache has expired.
 - **User sees:** "Instagram is blocked" on top of the home screen, or on top of whatever they opened next.
 - **Fix:** Put events in a queue and finish each one before starting the next. Dropping outdated events instead (`collectLatest`) would be wrong: a keyboard opening would cancel the check of the app under it. See refactoring 1 in [REFACTORING_PLAN.md](REFACTORING_PLAN.md).
+- **Fixed:** Opened screens are handled one at a time and in order. A block screen waits for its turn too, and is dropped if the user has left by then.
 
 ### AUDIT-03. Around midnight, an app can be locked for the whole new day
 - **Where:** `FocusGuard.lockAppsOverLimit`, `SettingsRepositoryImpl.lockForToday`
@@ -52,6 +52,7 @@ The evidence column says how sure each finding is:
 - **Scenario:** Instagram has a 30-minute limit and reaches it at 23:59:59. The usage query takes 200 ms, so the lock is stored for tomorrow.
 - **User sees:** The app locked for the next 24 hours with zero minutes used. By design there is no unlock.
 - **Fix:** Put the date in `UsageSnapshot` and lock for that date.
+- **Fixed:** `UsageSnapshot` carries its day, the lock is stored for that day, and a day that is over cannot be locked. The history and the limit notification use the same day.
 
 ### AUDIT-04. An app left open across midnight counts as unused
 - **Where:** `UsageRepositoryImpl.queryUsageOn`, `AggregateUsageUseCase`
@@ -60,22 +61,25 @@ The evidence column says how sure each finding is:
 - **Scenario:** Start a video at 23:50 with a 30-minute limit and keep watching until 02:00.
 - **User sees:** No block at all. The two hours appear only once the app is closed. Late-night scrolling is exactly what the app is meant to stop.
 - **Fix:** Start reading a few hours before midnight, and count only the part after it.
+- **Fixed:** The six hours before midnight are read as well, and only the time after midnight counts. An app counts as closed if the screen went off before midnight, so one that crashed last night is not counted by mistake. **Still open:** an app kept open without a break since before 18:00.
 
 ### AUDIT-07. Clearing FocusLite's storage removes every lock
 - **Where:** `RemovalCheck.appBeingRemoved`, the `SETTINGS` case
-- **Evidence:** Test (`clearing FocusLite's storage counts as removing its locks`) for the page text. The route through settings differs between phones and was not tried on one.
+- **Evidence:** Test (`clearing FocusLite's storage counts as removing its locks`) for the page text. The route through settings differs between phones. Opening FocusLite's storage page was later confirmed on an Android 15 emulator.
 - **Why:** The check looks for "Uninstall" or "Force stop" next to FocusLite's name. The storage page has "Clear storage" instead.
 - **Scenario:** Settings > Storage > Apps > FocusLite > Clear storage.
 - **User sees:** All locks, limits, schedules and history gone.
 - **Fix:** Also look for the phone's own words for "Clear storage" and "Clear data".
+- **Fixed:** The storage page is closed like the others, using the phone's own words for "Clear storage". Confirmed on the same emulator.
 
 ### AUDIT-08. Changing the date unlocks everything
 - **Where:** `FocusSettings.isLockedOn`, `FocusSession.phaseAt`, `HomeCommitment`
-- **Evidence:** Code
+- **Evidence:** Code. Later confirmed on an Android 15 emulator, by jumping to 00:01 the next day.
 - **Why:** Locks, sessions and the first home day trust the phone's clock, which the user can change.
-- **Scenario:** Turn off automatic time and move the date forward one day.
+- **Scenario:** Turn off automatic time and set the clock to just after the next midnight. Moving it by exactly one day did not work in the same test: the app stayed blocked, probably because Android moves its usage records along with the clock.
 - **User sees:** The app opens at once. Moving the clock back afterwards leaves the lock in place again, so this can be repeated freely.
 - **Fix:** Store `SystemClock.elapsedRealtime()` and the boot count with each lock, and treat a clock that jumped as unchanged.
+- **Fixed:** Confirmed with the same jump on the emulator. Each lock and the first home day also store their end by the time since the phone started, which the user cannot change. The lock lasts until both clocks agree that it is over. **Still open:** changing the date and then restarting the phone ends a lock, because that clock starts again too. Schedules and the daily limit still follow the phone's date. A focus session does too, but it can be ended at any time anyway. "Opens again in" shows the wrong time after the date was changed.
 
 ### AUDIT-11. The app cannot be published on Google Play as it is
 - **Where:** `RemovalGuard`, `app/build.gradle.kts`, the setup list in `DashboardScreen`
@@ -88,6 +92,15 @@ The evidence column says how sure each finding is:
 - **Scenario:** Uploading the first release.
 - **User sees:** Nothing, because the release is rejected. Repeated violations can close the developer account.
 - **Fix:** Decide first whether to publish on Play. If so, remove uninstall protection from that version, add the consent screen, choose a final ID and raise the target.
+- **Partly fixed:** FocusLite now asks for consent, inside the app, before it opens the accessibility page (obstacle 2). The other three depend on whether you want to publish on Play.
+
+### AUDIT-41. Payment apps refuse to work while FocusLite is installed
+- **Where:** `FocusAccessibilityService`, `focus_accessibility_config.xml`
+- **Evidence:** Reported from a phone in daily use on 26 December 2026. Google [describes the check](https://support.google.com/pay/india/answer/17165523?hl=en).
+- **Why:** Scams use accessibility access to control phones, so Google Pay pauses payments while an app it does not recognise has it. FocusLite needed it to block apps, can read the screen with it, and is not from the store.
+- **User sees:** "Payments blocked for safety" until accessibility is off and the phone is restarted. The app had to be removed.
+- **Fixed:** `FrontAppWatcher` blocks apps with usage access and "Display over other apps". Accessibility is optional, says what it costs, and can be turned off from inside FocusLite. On an Android 15 emulator with accessibility off, a blocked app was covered within two seconds, whichever home screen was used. Without "Display over other apps", Android refuses to open the block screen and a notification appears instead.
+- **Still open:** not tried with a payment app. Websites, uninstall protection and the first home day are only guarded while accessibility is on. Google Pay also [objects to apps drawn over it](https://support.google.com/pay/india/answer/10728104?hl=en). FocusLite draws nothing, but another payment app might object to the permission itself.
 
 ## MEDIUM
 
@@ -130,6 +143,7 @@ The evidence column says how sure each finding is:
 - **Scenario:** Type `reddit.com.` in Chrome.
 - **User sees:** The blocked site opens.
 - **Fix:** Remove a trailing dot from the host.
+- **Fixed:** The dot is removed.
 
 ### AUDIT-13. A missing settings page crashes the app
 - **Where:** `FocusViewModel.openSystemSettings`, `UsageStatsDataSource.openUsageAccessSettings`
@@ -138,6 +152,7 @@ The evidence column says how sure each finding is:
 - **Scenario:** Tap "Switch home screen" on a phone whose maker removed that page.
 - **User sees:** The app closes.
 - **Fix:** Catch `ActivityNotFoundException`, open the main settings page instead, and say what to look for.
+- **Fixed:** The main settings open instead, with a message.
 
 ### AUDIT-14. Two tracking loops can overlap
 - **Where:** `FocusTrackingService.startPollingLoop` and `updateSession`
@@ -169,6 +184,7 @@ The evidence column says how sure each finding is:
 - **Why:** Gradle 9.1.0 has 14 published advisories, two of them critical. They affect the computer that builds the app, not the phone. Android lint does not run on the JDK 25 installed here.
 - **User sees:** Nothing. The developer runs `./gradlew lint` and gets the unhelpful error "25.0.4".
 - **Fix:** See the upgrade order in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
+- **Partly fixed:** Gradle is now 9.9.4, which fixes all 14 of its advisories. The Android plugin and Kotlin are unchanged, so the Kotlin advisory and the lint crash remain.
 
 ### AUDIT-18. Failures leave no trace
 - **Where:** The whole app has one log statement. `FocusSchedule.decode`, `DailyRecord.decode`, both corruption handlers and `loadIcon` hide errors.
@@ -192,6 +208,7 @@ The evidence column says how sure each finding is:
 - **Scenario:** Android removes the permission, or the user turns it off to get round a limit.
 - **User sees:** Limits that no longer work, while the notification still says "Tracking daily usage".
 - **Fix:** Change the notification to "Tracking is off. Tap to fix."
+- **Fixed:** The notification says "Usage access is off, so limits do not work. Tap to fix." The limits still stop, as Android allows no other way to measure use.
 
 ### AUDIT-21. There is no way out if a lock is wrong
 - **Where:** `SettingsDataSource.lockPackages`, `RemovalGuard`

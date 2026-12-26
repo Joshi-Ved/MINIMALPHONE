@@ -15,6 +15,11 @@ import com.example.minimalphone.viewmodel.Screen
 @Composable
 fun SettingsScreen(state: AppUiState, viewModel: FocusViewModel) {
     val settings = state.settings
+    val changeAccessibility = rememberAccessibilityRequest(
+        isOn = state.setup.accessibility,
+        onOpenSettings = viewModel::openAccessibilitySettings,
+        onTurnOff = viewModel::turnOffAccessibility,
+    )
 
     TabScreen("Settings") {
         Section(title = "Home screen") {
@@ -59,7 +64,7 @@ fun SettingsScreen(state: AppUiState, viewModel: FocusViewModel) {
             SwitchRow(
                 title = "Prevent uninstalling",
                 subtitle = when {
-                    !state.setup.accessibility -> "Needs FocusLite turned on under Accessibility"
+                    !state.setup.accessibility -> "Needs accessibility access, which is off"
                     locked && settings.protectLocks -> "On until midnight, because an app is locked"
                     else -> "Keeps the locked app and FocusLite installed until midnight"
                 },
@@ -96,7 +101,18 @@ fun SettingsScreen(state: AppUiState, viewModel: FocusViewModel) {
 
         Section(title = "Permissions") {
             LinkRow("Usage access", viewModel::openUsageAccessSettings, value = onOff(state.setup.usageAccess))
-            LinkRow("Accessibility", viewModel::openAccessibilitySettings, value = onOff(state.setup.accessibility))
+            LinkRow(
+                title = "Cover blocked apps",
+                subtitle = "If a payment app objects, turn this off. You then get a notification instead.",
+                value = onOff(state.setup.coverApps),
+                onClick = viewModel::openCoverAppsSettings,
+            )
+            LinkRow(
+                title = "Accessibility",
+                subtitle = "Optional. Payment apps may refuse to pay while it is on.",
+                value = onOff(state.setup.accessibility),
+                onClick = changeAccessibility,
+            )
             LinkRow("Notifications", viewModel::openNotificationSettings, value = onOff(state.setup.notifications))
         }
     }

@@ -2,7 +2,6 @@ package com.example.minimalphone
 
 import android.app.Application
 import android.app.usage.UsageEvents.Event
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
@@ -71,6 +70,14 @@ class ViewModelsTest {
         eventually("the schedule is gone") { settings.schedules.isEmpty() }
     }
 
+    @Test fun `a change that cannot be saved says so instead of crashing`() {
+        main.setPauseEnabled(false)
+        app.fillStorage()
+        main.setPauseEnabled(true)
+        eventually("the message") { ShadowToast.getTextOfLatestToast() == app.getString(R.string.save_failed) }
+        assertFalse(settings.pauseEnabled)
+    }
+
     @Test fun `saving the daily limit also closes that screen`() {
         main.open(Screen.SETTINGS)
         main.open(Screen.SET_LIMIT)
@@ -127,6 +134,8 @@ class ViewModelsTest {
         fun opened() = shadowOf(app).nextStartedActivity.action
         main.openUsageAccessSettings()
         assertEquals(Settings.ACTION_USAGE_ACCESS_SETTINGS, opened())
+        main.openCoverAppsSettings()
+        assertEquals(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, opened())
         main.openAccessibilitySettings()
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, opened())
         main.openNotificationSettings()
@@ -137,11 +146,17 @@ class ViewModelsTest {
         assertEquals(Intent.ACTION_CHOOSER, opened())
     }
 
-    @Test fun `a phone without a settings page does not crash the app`() =
-        knownBug("AUDIT-13", ActivityNotFoundException::class.java) {
-            shadowOf(app).checkActivities(true)
-            main.openHomeAppSettings()
-        }
+    @Test fun `a phone without a settings page does not crash the app`() {
+        shadowOf(app).checkActivities(true)
+        main.openHomeAppSettings()
+        main.openUsageAccessSettings()
+        assertEquals(app.getString(R.string.settings_page_missing), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun `turning accessibility off shows at once`() {
+        main.turnOffAccessibility()
+        assertFalse(main.uiState.value.setup.accessibility)
+    }
 
     @Test @Config(shadows = [FakeWallpaperManager::class])
     fun `the wallpaper button says whether the wallpaper changed`() {

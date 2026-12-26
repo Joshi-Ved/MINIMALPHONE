@@ -15,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class FocusGuardTest {
     private val insta = "com.instagram.android"
@@ -79,6 +80,14 @@ class FocusGuardTest {
         settings.state.value = locked
         guard.lockAppsOverLimit(locked, usageOf(insta to 5))
         assertTrue(locked === settings.current)
+    }
+
+    @Test fun `usage read just before midnight does not lock the new day`() = runBlocking {
+        val yesterday = LocalDate.now().minusDays(1)
+        settings.state.value = FocusSettings(appLimits = mapOf(insta to 30))
+        guard.lockAppsOverLimit(settings.current, usageOf(insta to 30).copy(day = yesterday))
+        assertFalse(settings.current.isLockedOn(todayStamp(), insta))
+        assertEquals(yesterday.toString(), settings.current.lockedDay)
     }
 
     @Test fun `a blocked app's website is blocked with the same reason`() {

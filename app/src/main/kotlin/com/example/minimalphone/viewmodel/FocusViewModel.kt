@@ -2,11 +2,13 @@ package com.example.minimalphone.viewmodel
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.minimalphone.R
 import com.example.minimalphone.appContainer
 import com.example.minimalphone.domain.model.AppBlockMode
 import com.example.minimalphone.domain.model.FocusSchedule
@@ -16,7 +18,9 @@ import com.example.minimalphone.service.FocusAccessibilityService
 import com.example.minimalphone.service.FocusTrackingService
 import com.example.minimalphone.ui.state.AppUiState
 import com.example.minimalphone.ui.state.SetupStatus
+import com.example.minimalphone.util.openSettingsPage
 import com.example.minimalphone.util.setPlainWallpaper
+import com.example.minimalphone.util.trySaving
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -124,6 +128,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         val context = getApplication<Application>()
         return SetupStatus(
             usageAccess = usageRepository.hasUsageAccessPermission(),
+            coverApps = Settings.canDrawOverlays(context),
             accessibility = FocusAccessibilityService.isEnabled(context),
             notifications = NotificationManagerCompat.from(context).areNotificationsEnabled(),
             defaultHome = container.homeKeeper.isDefaultHome(),
@@ -133,8 +138,20 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     /** Opens Android's usage access page. */
     fun openUsageAccessSettings() = usageRepository.openUsageAccessSettings()
 
+    /** Opens Android's "Display over other apps" page, which also decides whether the block screen may open. */
+    fun openCoverAppsSettings() = openSystemSettings(
+        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${getApplication<Application>().packageName}")),
+    )
+
     /** Opens Android's accessibility page. */
     fun openAccessibilitySettings() = openSystemSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
+    /** Gives up accessibility access, so that payment apps work. Blocking apps goes on without it. */
+    fun turnOffAccessibility() {
+        FocusAccessibilityService.turnOff()
+        // Android takes a moment to report the change; the next refresh confirms it.
+        _uiState.update { it.copy(setup = it.setup.copy(accessibility = false)) }
+    }
 
     /** Opens Android's notification page for FocusLite. */
     fun openNotificationSettings() = openSystemSettings(
@@ -158,11 +175,14 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun openSystemSettings(intent: Intent) {
-        getApplication<Application>().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        getApplication<Application>().openSettingsPage(intent)
     }
 
     private fun edit(change: suspend () -> Unit) {
-        viewModelScope.launch { change() }
+        viewModelScope.launch {
+            if (trySaving("save a change", change)) return@launch
+            Toast.makeText(getApplication(), R.string.save_failed, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Saves the daily limit and closes the screen it was set on. */

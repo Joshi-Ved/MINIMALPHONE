@@ -37,6 +37,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.time.LocalDate
 
 private fun node(text: String? = null, name: String? = null, viewId: String? = null, vararg children: AccessibilityNodeInfo) =
@@ -57,7 +59,7 @@ class ServicesTest {
 
     private fun settings() = runBlocking { repository.observeSettings().first() }
     private fun titles() = notifications.allNotifications.map { shadowOf(it).contentTitle.toString() }
-    private fun startTracking() = Robolectric.buildService(FocusTrackingService::class.java).create().startCommand(0, 1)
+    private fun startTracking(): Service = Robolectric.buildService(FocusTrackingService::class.java).create().startCommand(0, 1)
         .get().also(running::add)
     private fun accessibility() = Robolectric.buildService(FocusAccessibilityService::class.java).create()
         .get().also(running::add)
@@ -150,7 +152,7 @@ class ServicesTest {
         assertNull(nextScreen(timeoutMillis = 1_500L))
     }
 
-    @Test fun `leaving a blocked app at once does not bring the block screen up elsewhere`() = knownBug("AUDIT-02") {
+    @Test fun `leaving a blocked app at once does not bring the block screen up elsewhere`() {
         app.installApp("social")
         block("social")
         val service = accessibility()
@@ -169,6 +171,37 @@ class ServicesTest {
         assertEquals(HomeActivity::class.java.name, nextScreen()?.component?.className)
     }
 
+    @Test fun `with a full disk an app over its limit is still blocked`() {
+        app.setUsageAccess(true)
+        app.installApp("social")
+        // Needs a day that is over a minute old.
+        if (System.currentTimeMillis() - startOfDayMillis(LocalDate.now()) < 120_000L) return
+        app.addUsageEvent("social", startOfDayMillis(LocalDate.now()), Event.ACTIVITY_RESUMED)
+        runBlocking { repository.setAppLimit("social", 1) }
+        app.fillStorage()
+        accessibility().screenOpened("social")
+        assertEquals(BlockActivity::class.java.name, nextScreen()?.component?.className)
+        assertTrue("the lock could not be saved", settings().lockedPackages.isEmpty())
+    }
+
+    @Test fun `with a full disk tracking goes on, and a finished session is announced only once`() {
+        app.setUsageAccess(true)
+        app.installApp("social")
+        // Usage to record, so that a save has already failed before the session is looked at.
+        app.addUsageEvent("social", startOfDayMillis(LocalDate.now()), Event.ACTIVITY_RESUMED)
+        runBlocking { repository.setFocusSession(FocusSession(System.currentTimeMillis() - 3_600_000L, 25, 5, 1)) }
+        app.fillStorage()
+        val title = app.getString(R.string.session_done_title)
+        val service = startTracking()
+        eventually("the finished notification") { title in titles() }
+        assertNotNull("the session could not be removed", settings().focusSession)
+
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        service.onStartCommand(null, 0, 2)
+        Thread.sleep(1_000)
+        assertFalse(title in titles())
+    }
+
     @Test fun `other events, keyboards and settings pages are handled without covering anything`() {
         app.installApp("social")
         val service = accessibility()
@@ -176,10 +209,32 @@ class ServicesTest {
         service.onAccessibilityEvent(null)
         @Suppress("DEPRECATION")
         service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_CLICKED))
-        runBlocking { repository.lockForToday(setOf("social")) }
+        runBlocking { repository.lockOn(LocalDate.now(), setOf("social")) }
         service.screenOpened("com.android.settings")
         service.screenOpened("keyboard")
         assertNull(nextScreen(timeoutMillis = 1_500L))
+    }
+
+    @Test fun `without usage access the notification says that limits do not work`() {
+        app.setUsageAccess(false)
+        startTracking()
+        val off = app.getString(R.string.tracking_off_text)
+        fun texts() = notifications.allNotifications.map { shadowOf(it).contentText.toString() }
+        eventually("the warning") { off in texts() }
+    }
+
+    @Test fun `without accessibility the tracker covers a blocked app`() {
+        app.setUsageAccess(true)
+        app.installApp("social")
+        block("social")
+        app.addUsageEvent("social", System.currentTimeMillis() - 1_000L, Event.ACTIVITY_RESUMED)
+        startTracking()
+        assertEquals(BlockActivity::class.java.name, nextScreen()?.component?.className)
+        // It is still in front, as if Android had refused to open the block screen.
+        eventually("a notification to tap instead") {
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            app.getString(R.string.blocked_title, "social") in titles()
+        }
     }
 
     @Test fun `the phone cannot be locked while the accessibility service is off`() {

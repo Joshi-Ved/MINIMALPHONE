@@ -1,5 +1,6 @@
 package com.example.minimalphone.domain.repository
 
+import com.example.minimalphone.domain.model.FrontScreen
 import com.example.minimalphone.domain.model.UsageSnapshot
 import java.time.LocalDate
 
@@ -13,4 +14,9 @@ interface UsageRepository {
     suspend fun queryTodayUsage(): UsageSnapshot
     /** Android only keeps the detailed events behind this for about a week. */
     suspend fun queryUsageOn(date: LocalDate): UsageSnapshot
+    /**
+     * The screen in front now, or null if there is none. Reads events from [sinceMillis] on; [previous] is
+     * what was in front then, and is returned if nothing has changed.
+     */
+    suspend fun screenInFront(sinceMillis: Long, previous: FrontScreen?): FrontScreen?
 }

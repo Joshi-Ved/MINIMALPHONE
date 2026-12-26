@@ -1,6 +1,8 @@
 package com.example.minimalphone.data.datasource
 
 import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
@@ -20,8 +22,12 @@ import com.example.minimalphone.domain.model.FocusSchedule
 import com.example.minimalphone.domain.model.FocusSession
 import com.example.minimalphone.domain.model.FocusSettings
 import com.example.minimalphone.domain.model.HomeSettings
+import com.example.minimalphone.domain.usecase.HomeCommitment
+import com.example.minimalphone.util.retryReading
+import com.example.minimalphone.util.startOfDayMillis
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 
 /** Every setting, kept in one DataStore file on the phone. Writes throw an IOException if the disk is full. */
 class SettingsDataSource(private val context: Context) {
@@ -32,6 +38,9 @@ class SettingsDataSource(private val context: Context) {
     ) {
         context.preferencesDataStoreFile("focuslite_settings")
     }
+
+    /** Counts the phone's restarts. Times from [SystemClock.elapsedRealtime] mean nothing after the next one. */
+    private val bootCount get() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
     private object Keys {
         val DAILY_LIMIT_MINUTES = intPreferencesKey("daily_limit_minutes")
@@ -45,8 +54,12 @@ class SettingsDataSource(private val context: Context) {
         val APP_LIMITS = stringSetPreferencesKey("app_limits")
         val LOCKED_DAY = stringPreferencesKey("locked_day")
         val LOCKED_PACKAGES = stringSetPreferencesKey("locked_packages")
+        val HELD_LOCKS = stringSetPreferencesKey("held_locks")
+        val HELD_LOCKS_BOOT = intPreferencesKey("held_locks_boot")
         val PROTECT_LOCKS = booleanPreferencesKey("protect_locks")
         val HOME_SINCE = longPreferencesKey("home_since")
+        val HOME_HELD_UNTIL = longPreferencesKey("home_held_until")
+        val HOME_HELD_BOOT = intPreferencesKey("home_held_boot")
         val PAUSE_ENABLED = booleanPreferencesKey("pause_enabled")
         val SCHEDULES = stringSetPreferencesKey("schedules")
 
@@ -68,7 +81,7 @@ class SettingsDataSource(private val context: Context) {
 
     /** The current settings, and again after each change. Missing or unreadable values become their defaults. */
     fun observeSettings(): Flow<FocusSettings> {
-        return dataStore.data.map { preferences ->
+        return dataStore.data.retryReading().map { preferences ->
             FocusSettings(
                 dailyLimitMinutes = (preferences[Keys.DAILY_LIMIT_MINUTES] ?: 120).coerceAtLeast(1),
                 lockModeEnabled = preferences[Keys.LOCK_MODE_ENABLED] ?: true,
@@ -82,8 +95,10 @@ class SettingsDataSource(private val context: Context) {
                 appLimits = readAppLimits(preferences),
                 lockedDay = preferences[Keys.LOCKED_DAY] ?: "",
                 lockedPackages = preferences[Keys.LOCKED_PACKAGES] ?: emptySet(),
+                heldLocks = readHeldLocks(preferences),
                 protectLocks = preferences[Keys.PROTECT_LOCKS] ?: true,
                 homeSinceMillis = preferences[Keys.HOME_SINCE],
+                homeHeldUntil = preferences[Keys.HOME_HELD_UNTIL].takeIf { preferences[Keys.HOME_HELD_BOOT] == bootCount },
                 pauseEnabled = preferences[Keys.PAUSE_ENABLED] ?: false,
                 schedules = readSchedules(preferences),
                 focusSession = readSession(preferences),
@@ -97,6 +112,14 @@ class SettingsDataSource(private val context: Context) {
             val minutes = entry.substringAfter('=', "").toIntOrNull() ?: return@mapNotNull null
             entry.substringBefore('=') to minutes
         }.toMap()
+
+    private fun readHeldLocks(preferences: Preferences): Map<String, Long> {
+        if (preferences[Keys.HELD_LOCKS_BOOT] != bootCount) return emptyMap()
+        return preferences[Keys.HELD_LOCKS].orEmpty().mapNotNull { entry ->
+            val until = entry.substringAfter('=', "").toLongOrNull() ?: return@mapNotNull null
+            entry.substringBefore('=') to until
+        }.toMap()
+    }
 
     private fun readSchedules(preferences: Preferences): List<FocusSchedule> =
         preferences[Keys.SCHEDULES].orEmpty()
@@ -138,16 +161,33 @@ class SettingsDataSource(private val context: Context) {
         }
     }
 
-    /** Adds [packages] to the apps locked on [today]. Locks from any other day are dropped. */
-    suspend fun lockPackages(packages: Set<String>, today: String) {
+    /** Locks [packages] until [day] ends. Does nothing if it is over, so a late check cannot lock the next day. */
+    suspend fun lockPackages(packages: Set<String>, day: LocalDate) {
+        val until = elapsedAt(startOfDayMillis(day.plusDays(1)))
         dataStore.edit { preferences ->
-            preferences[Keys.LOCKED_PACKAGES] = lockedOn(preferences, today) + packages
-            preferences[Keys.LOCKED_DAY] = today
+            if (until <= SystemClock.elapsedRealtime()) return@edit
+            val sameDay = preferences[Keys.LOCKED_PACKAGES].orEmpty().takeIf { preferences[Keys.LOCKED_DAY] == day.toString() }
+            preferences[Keys.LOCKED_PACKAGES] = sameDay.orEmpty() + packages
+            preferences[Keys.LOCKED_DAY] = day.toString()
+
+            // Each app keeps its own end: a lock from before the date was changed must not get a longer one.
+            val held = stillHeld(preferences) + packages.associateWith { until }
+            preferences[Keys.HELD_LOCKS] = held.map { (name, end) -> "$name=$end" }.toSet()
+            preferences[Keys.HELD_LOCKS_BOOT] = bootCount
         }
     }
 
-    private fun lockedOn(preferences: Preferences, day: String): Set<String> =
-        if (preferences[Keys.LOCKED_DAY] == day) preferences[Keys.LOCKED_PACKAGES].orEmpty() else emptySet()
+    private fun lockedOn(preferences: Preferences, day: String): Set<String> {
+        val sameDay = preferences[Keys.LOCKED_PACKAGES].orEmpty().takeIf { preferences[Keys.LOCKED_DAY] == day }
+        return sameDay.orEmpty() + stillHeld(preferences).keys
+    }
+
+    private fun stillHeld(preferences: Preferences): Map<String, Long> =
+        readHeldLocks(preferences).filterValues { SystemClock.elapsedRealtime() < it }
+
+    /** Turns a time by the phone's date into one by the clock that ignores date changes. */
+    private fun elapsedAt(wallMillis: Long): Long =
+        SystemClock.elapsedRealtime() + wallMillis - System.currentTimeMillis()
 
     /** Cannot be turned off while an app is locked, as that would be a way out of the lock. */
     suspend fun setProtectLocks(enabled: Boolean, today: String) {
@@ -158,7 +198,11 @@ class SettingsDataSource(private val context: Context) {
 
     /** Saves when FocusLite became the home screen, or null if it is not. */
     suspend fun setHomeSince(millis: Long?) {
-        dataStore.edit { preferences -> preferences.put(Keys.HOME_SINCE, millis) }
+        dataStore.edit { preferences ->
+            preferences.put(Keys.HOME_SINCE, millis)
+            preferences.put(Keys.HOME_HELD_UNTIL, millis?.let { elapsedAt(HomeCommitment.endsAt(it)) })
+            preferences.put(Keys.HOME_HELD_BOOT, bootCount.takeIf { millis != null })
+        }
     }
 
     /** Turns the breathing pause before distracting apps on or off. */

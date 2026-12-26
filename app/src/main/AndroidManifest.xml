@@ -27,6 +27,8 @@
     <!-- Keeps the focus timer on time while the screen is off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Lets the block screen open while another app is in front. Nothing is ever drawn over an app. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"

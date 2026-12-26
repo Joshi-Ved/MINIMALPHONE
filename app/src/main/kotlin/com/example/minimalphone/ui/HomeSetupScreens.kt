@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.example.minimalphone.domain.model.ClockStyle
 import com.example.minimalphone.domain.model.HomeSettings
 import com.example.minimalphone.domain.model.InstalledApp
-import com.example.minimalphone.domain.usecase.HomeCommitment
 import com.example.minimalphone.ui.clock.Clock
 import com.example.minimalphone.ui.components.AppRow
 import com.example.minimalphone.ui.components.LinkRow
@@ -120,7 +119,7 @@ fun HomeSetupScreen(state: AppUiState, viewModel: FocusViewModel) {
                 LinkRow("Swipe right", { viewModel.open(Screen.SWIPE_RIGHT) }, value = appName(home.swipeRightPackage))
                 SwitchRow(
                     title = "Double-tap to lock",
-                    subtitle = if (state.setup.accessibility) null else "Needs FocusLite turned on under Accessibility",
+                    subtitle = if (state.setup.accessibility) null else "Needs accessibility access. See Settings > Accessibility.",
                     checked = home.doubleTapToLock,
                     onCheckedChange = { on -> viewModel.updateHome { it.copy(doubleTapToLock = on) } },
                 )
@@ -139,9 +138,8 @@ fun HomeSetupScreen(state: AppUiState, viewModel: FocusViewModel) {
 @Composable
 fun HomeSwitchScreen(state: AppUiState, onOpenHomeSettings: () -> Unit, onBack: () -> Unit) {
     val usingFocusLite = state.setup.defaultHome
-    val since = state.settings.homeSinceMillis
-    val keptUntil = since?.takeIf { usingFocusLite && HomeCommitment.isActive(it, System.currentTimeMillis()) }
-        ?.let { formatDayAndTime(HomeCommitment.endsAt(it), state.settings.home.use24Hour) }
+    val keptUntil = state.settings.homeKeptUntil()?.takeIf { usingFocusLite }
+        ?.let { formatDayAndTime(it, state.settings.home.use24Hour) }
 
     SubScreen("Switch home screen", onBack) {
         Column(

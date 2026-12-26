@@ -2,7 +2,12 @@ package com.example.minimalphone
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -14,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.example.minimalphone.ui.DashboardScreen
 import com.example.minimalphone.domain.model.AppBlockMode
 import com.example.minimalphone.domain.model.ClockStyle
 import com.example.minimalphone.domain.model.DailyRecord
@@ -34,6 +41,7 @@ import com.example.minimalphone.ui.SetLimitScreen
 import com.example.minimalphone.ui.StatsScreen
 import com.example.minimalphone.ui.SwipeAppScreen
 import com.example.minimalphone.ui.distractingSummary
+import com.example.minimalphone.ui.rememberAccessibilityRequest
 import com.example.minimalphone.ui.state.AppUiState
 import com.example.minimalphone.ui.state.SetupStatus
 import com.example.minimalphone.ui.theme.FocusLiteTheme
@@ -281,5 +289,36 @@ class ScreensTest {
         click("Use as home screen")
         at(Screen.HOME_SWITCH)
         assertNull(viewModel.uiState.value.settings.focusSession)
+    }
+
+    @Test fun `accessibility opens only after agreeing, and can be turned off again`() {
+        var opened = 0
+        var turnedOff = 0
+        var isOn by mutableStateOf(false)
+        show { Button(onClick = rememberAccessibilityRequest(isOn, { opened++ }, { turnedOff++ })) { Text("Accessibility") } }
+        click("Accessibility")
+        seen("Nothing it reads is stored or leaves your phone.")
+        seen("Payment apps such as Google Pay may refuse to pay while this is on. Blocking apps works without it.")
+        click("Not now")
+        compose.onNodeWithText("Agree").assertDoesNotExist()
+        assertEquals(0, opened)
+        click("Accessibility")
+        click("Agree")
+        assertEquals(1, opened)
+
+        isOn = true
+        click("Accessibility")
+        click("Keep on")
+        assertEquals(0, turnedOff)
+        click("Accessibility")
+        click("Turn off")
+        assertEquals(1, turnedOff)
+        assertEquals(1, opened)
+    }
+
+    @Test fun `accessibility is optional, so its absence is not listed as unfinished setup`() {
+        val viewModel = FocusViewModel(ApplicationProvider.getApplicationContext())
+        show { DashboardScreen(AppUiState(setup = SetupStatus(accessibility = false)), viewModel) }
+        compose.onNodeWithText("Finish setting up").assertDoesNotExist()
     }
 }

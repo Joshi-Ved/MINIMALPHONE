@@ -18,7 +18,7 @@ import com.example.minimalphone.appContainer
 import com.example.minimalphone.domain.model.FocusSession
 import com.example.minimalphone.domain.model.PhaseKind
 import com.example.minimalphone.util.nextMidnightMillis
-import com.example.minimalphone.util.todayStamp
+import com.example.minimalphone.util.trySaving
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** Runs all day: records screen time, locks apps over their limit and announces focus session phases. */
 class FocusTrackingService : Service() {
@@ -44,13 +45,23 @@ class FocusTrackingService : Service() {
 
     private var pollingJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var limitNotifiedDay: String? = null
+    private var limitNotifiedDay: LocalDate? = null
+    private var isTracking = true
     private var lastPhase: Triple<Long, PhaseKind, Int>? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        val watcher = FrontAppWatcher(
+            this, settingsRepository, usageRepository, appContainer.focusGuard, onCouldNotCover = ::showBlockedAlert,
+        )
+        serviceScope.launch { watcher.run() }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
+        isTracking = usageRepository.hasUsageAccessPermission()
         startForeground(TRACKING_NOTIFICATION_ID, buildTrackingNotification())
         scheduleMidnightReset()
         startPollingLoop()
@@ -70,14 +81,22 @@ class FocusTrackingService : Service() {
             while (isActive) {
                 val settings = settingsRepository.observeSettings().first()
 
-                if (usageRepository.hasUsageAccessPermission()) {
+                val hasAccess = usageRepository.hasUsageAccessPermission()
+                if (hasAccess != isTracking) {
+                    isTracking = hasAccess
+                    getSystemService(NotificationManager::class.java)
+                        .notify(TRACKING_NOTIFICATION_ID, buildTrackingNotification())
+                }
+
+                if (hasAccess) {
                     val usage = usageRepository.queryTodayUsage()
-                    appContainer.statsRepository.record(usage, settings.dailyLimitMinutes)
+                    // Locks first: they matter more than statistics if the disk is nearly full.
                     appContainer.focusGuard.lockAppsOverLimit(settings, usage)
+                    appContainer.statsRepository.record(usage, settings.dailyLimitMinutes)
 
                     val overLimit = usage.totalForegroundMinutes >= settings.dailyLimitMinutes
-                    if (overLimit && settings.lockModeEnabled && limitNotifiedDay != todayStamp()) {
-                        limitNotifiedDay = todayStamp()
+                    if (overLimit && settings.lockModeEnabled && limitNotifiedDay != usage.day) {
+                        limitNotifiedDay = usage.day
                         showAlert(
                             LIMIT_NOTIFICATION_ID,
                             getString(R.string.limit_reached_title),
@@ -105,13 +124,15 @@ class FocusTrackingService : Service() {
         val now = System.currentTimeMillis()
         val phase = session.phaseAt(now)
         val phaseKey = Triple(session.startedAtMillis, phase.kind, phase.round)
-        val changed = lastPhase != null && lastPhase != phaseKey
+        val alreadySeen = lastPhase == phaseKey
+        val changed = lastPhase != null && !alreadySeen
         lastPhase = phaseKey
 
         if (phase.kind == PhaseKind.DONE) {
-            settingsRepository.setFocusSession(null)
-            lastPhase = null
             releaseWakeLock()
+            // If the disk is full the session stays saved, so keep its phase to announce the end only once.
+            if (trySaving("remove the finished session") { settingsRepository.setFocusSession(null) }) lastPhase = null
+            if (alreadySeen) return null
             showAlert(
                 SESSION_NOTIFICATION_ID,
                 getString(R.string.session_done_title),
@@ -163,18 +184,27 @@ class FocusTrackingService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID_TRACKING)
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.tracking_notification_text))
+            .setContentText(getString(if (isTracking) R.string.tracking_notification_text else R.string.tracking_off_text))
             .setContentIntent(openIntent)
             .setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
 
-    private fun showAlert(id: Int, title: String, text: String) {
+    /** For when Android does not let the block screen open by itself. A tap on a notification always may. */
+    private fun showBlockedAlert(packageName: String, blockScreen: Intent) {
+        val label = runCatching { packageManager.getApplicationInfo(packageName, 0).loadLabel(packageManager) }
+            .getOrDefault(packageName)
+        showAlert(
+            BLOCKED_NOTIFICATION_ID, getString(R.string.blocked_title, label), getString(R.string.blocked_text), blockScreen,
+        )
+    }
+
+    private fun showAlert(id: Int, title: String, text: String, opens: Intent = Intent(this, MainActivity::class.java)) {
         val openIntent = PendingIntent.getActivity(
             this,
-            1,
-            Intent(this, MainActivity::class.java),
+            id,
+            opens,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -232,6 +262,7 @@ class FocusTrackingService : Service() {
         private const val LIMIT_NOTIFICATION_ID = 1002
         private const val RESET_REQUEST_CODE = 1003
         private const val SESSION_NOTIFICATION_ID = 1004
+        private const val BLOCKED_NOTIFICATION_ID = 1005
         private const val POLL_INTERVAL_MS = 15_000L
         private const val WAKE_LOCK_MARGIN_MS = 60_000L
 

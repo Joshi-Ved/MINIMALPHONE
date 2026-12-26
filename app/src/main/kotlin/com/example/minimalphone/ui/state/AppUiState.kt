@@ -9,6 +9,8 @@ import com.example.minimalphone.viewmodel.Screen
 /** Which of the phone's own settings FocusLite still needs. */
 data class SetupStatus(
     val usageAccess: Boolean = true,
+    val coverApps: Boolean = true,
+    /** Optional, unlike the others: it adds website blocking and uninstall protection. */
     val accessibility: Boolean = true,
     val notifications: Boolean = true,
     val defaultHome: Boolean = true,

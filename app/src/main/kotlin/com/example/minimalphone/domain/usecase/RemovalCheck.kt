@@ -2,14 +2,15 @@ package com.example.minimalphone.domain.usecase
 
 /**
  * Recognises system screens that would get rid of a lock before midnight: uninstalling an app, and
- * force-stopping FocusLite or turning off its accessibility service.
+ * force-stopping FocusLite, clearing its storage or turning off its accessibility service.
  */
 class RemovalCheck(
     private val ownLabel: String,
     private val ownServiceDescription: String,
-    /** The phone's own words for "Uninstall" and "Force stop", in its language. */
+    /** The phone's own words for "Uninstall", "Force stop" and "Clear storage", in its language. */
     private val uninstallWord: String,
     private val forceStopWord: String,
+    private val clearStorageWord: String,
 ) {
     /** The kind of system app a screen belongs to, which decides how strictly its text is matched. */
     enum class Source { INSTALLER, SETTINGS, OTHER }
@@ -33,7 +34,7 @@ class RemovalCheck(
             Source.SETTINGS -> ownLabel.takeIf {
                 texts.any { it.has(ownServiceDescription) } ||
                     texts.any { it.isSame(ownLabel) } &&
-                    texts.any { it.isSame(uninstallWord) || it.isSame(forceStopWord) }
+                    texts.any { it.isSame(uninstallWord) || it.isSame(forceStopWord) || it.isSame(clearStorageWord) }
             }
 
             // Launchers and app stores show names all the time, so one sentence must hold both.

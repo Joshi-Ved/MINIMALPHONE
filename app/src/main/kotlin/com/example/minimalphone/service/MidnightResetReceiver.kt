@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.example.minimalphone.appContainer
 import com.example.minimalphone.util.todayStamp
+import com.example.minimalphone.util.trySaving
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -18,7 +19,9 @@ class MidnightResetReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                appContext.appContainer.settingsRepository.setDailyResetStamp(todayStamp())
+                trySaving("save the day stamp") {
+                    appContext.appContainer.settingsRepository.setDailyResetStamp(todayStamp())
+                }
             } finally {
                 pendingResult.finish()
             }

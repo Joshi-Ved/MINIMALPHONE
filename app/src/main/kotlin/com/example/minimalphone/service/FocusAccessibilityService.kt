@@ -23,13 +23,24 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-/** Sees which app opens, and covers it when a rule blocks it. Also guards locks and the first home day. */
+/**
+ * Optional. Blocks apps the moment they open, blocks websites, and guards locks and the first home day.
+ * Without it, [FrontAppWatcher] blocks apps.
+ */
 class FocusAccessibilityService : AccessibilityService() {
 
     // Events and state stay on the main thread; the repositories move slow work off it.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val powerManager by lazy { getSystemService(Context.POWER_SERVICE) as PowerManager }
+
+    /**
+     * Held while deciding what an opened screen means. Screens wait their turn, so the last one opened
+     * always wins, and no block screen appears while a newer screen is still being looked at.
+     */
+    private val screens = Mutex()
 
     private var watchedPackage: String? = null
     private var watchJob: Job? = null
@@ -51,43 +62,49 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val foregroundPackage = event.packageName?.toString() ?: return
+        // The event object is reused by Android, so read it before waiting.
+        val screenName = event.className?.toString().orEmpty()
+        scope.launch { screens.withLock { onScreenOpened(foregroundPackage, screenName) } }
+    }
+
+    private suspend fun onScreenOpened(foregroundPackage: String, screenName: String) {
         if (foregroundPackage == packageName) {
             stopWatching()
             removalJob?.cancel()
             return
         }
-        val screenName = event.className?.toString().orEmpty()
 
-        scope.launch {
-            val apps = appContainer.appsRepository
-            if (apps.isOtherHomeScreen(foregroundPackage, screenName)) {
-                val leftEarly = appContainer.homeKeeper.leftEarly()
-                // If FocusLite closes, as it does during an update, Android falls back to the phone's
-                // own home screen and stays there, even though FocusLite is still the chosen one.
-                if (leftEarly || appContainer.homeKeeper.isDefaultHome()) {
-                    returnToFocusLite(explain = leftEarly)
-                    return@launch
-                }
-            }
-
-            val isHome = apps.isHomeApp(foregroundPackage)
-            if (appContainer.removalGuard.isWatched(foregroundPackage) || isHome) {
-                watchForRemoval(screenName, untilLeft = !isHome || foregroundPackage == "com.android.settings")
-            } else if (isLaunchable(foregroundPackage)) {
-                removalJob?.cancel()
-            }
-
-            when {
-                foregroundPackage == watchedPackage && watchJob?.isActive == true -> Unit
-                apps.isBlockable(foregroundPackage) -> watch(foregroundPackage)
-                // Keyboards, the notification shade and system pop-ups appear on top of the app
-                // being used, so only stop watching when the user really went somewhere else.
-                // A call counts as going elsewhere, so a lock never appears over it.
-                isHome || apps.isCallApp(foregroundPackage) ||
-                    isLaunchable(foregroundPackage) -> stopWatching()
+        val apps = appContainer.appsRepository
+        if (apps.isOtherHomeScreen(foregroundPackage, screenName)) {
+            val leftEarly = appContainer.homeKeeper.leftEarly()
+            // If FocusLite closes, as it does during an update, Android falls back to the phone's
+            // own home screen and stays there, even though FocusLite is still the chosen one.
+            if (leftEarly || appContainer.homeKeeper.isDefaultHome()) {
+                returnToFocusLite(explain = leftEarly)
+                return
             }
         }
+
+        val isHome = apps.isHomeApp(foregroundPackage)
+        if (appContainer.removalGuard.isWatched(foregroundPackage) || isHome) {
+            watchForRemoval(screenName, untilLeft = !isHome || foregroundPackage == "com.android.settings")
+        } else if (isLaunchable(foregroundPackage)) {
+            removalJob?.cancel()
+        }
+
+        when {
+            foregroundPackage == watchedPackage && watchJob?.isActive == true -> Unit
+            apps.isBlockable(foregroundPackage) -> watch(foregroundPackage)
+            // Keyboards, the notification shade and system pop-ups appear on top of the app
+            // being used, so only stop watching when the user really went somewhere else.
+            // A call counts as going elsewhere, so a lock never appears over it.
+            isHome || apps.isCallApp(foregroundPackage) ||
+                isLaunchable(foregroundPackage) -> stopWatching()
+        }
     }
+
+    /** Waits for newer screens to be handled first. If one of them ended the watch, nothing is shown. */
+    private suspend fun showBlock(intent: Intent) = screens.withLock { startActivity(intent) }
 
     private suspend fun isLaunchable(name: String): Boolean =
         appContainer.appsRepository.getLaunchableApps().any { it.packageName == name }
@@ -106,7 +123,7 @@ class FocusAccessibilityService : AccessibilityService() {
                 val verdict = appContainer.focusGuard.check(target, isOpening)
                 isOpening = false
                 if (verdict.block != null) {
-                    startActivity(BlockActivity.intent(this@FocusAccessibilityService, target, verdict.block))
+                    showBlock(BlockActivity.intent(this@FocusAccessibilityService, target, verdict.block))
                     delay(RETRY_BLOCK_DELAY_MILLIS)
                 } else {
                     val recheckAfter = verdict.recheckAfterMillis ?: break
@@ -122,7 +139,7 @@ class FocusAccessibilityService : AccessibilityService() {
         while (SystemClock.elapsedRealtime() < until) {
             val site = ScreenReader.address(browser, rootInActiveWindow)?.let { appContainer.focusGuard.checkSite(it) }
             if (site != null) {
-                startActivity(BlockActivity.siteIntent(this, site, browser))
+                showBlock(BlockActivity.siteIntent(this, site, browser))
                 delay(RETRY_BLOCK_DELAY_MILLIS)
             } else {
                 delay(ADDRESS_CHECK_MILLIS)
@@ -180,7 +197,8 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        instance = null
+        // Android may already have connected a newer service.
+        if (instance === this) instance = null
         scope.cancel()
         super.onDestroy()
     }
@@ -194,7 +212,16 @@ class FocusAccessibilityService : AccessibilityService() {
         private const val QUICK_CHECK_MILLIS = 250L
         private const val SLOW_CHECK_MILLIS = 1_000L
 
+        @Volatile
         private var instance: FocusAccessibilityService? = null
+
+        /** Whether Android has started this service. */
+        fun isRunning(): Boolean = instance != null
+
+        /** Gives up accessibility access. Only the user can turn it on again, in Android's settings. */
+        fun turnOff() {
+            instance?.disableSelf()
+        }
 
         /** Turns the screen off. Returns false if the accessibility service is not running. */
         fun lockScreen(): Boolean = instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) ?: false

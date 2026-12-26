@@ -5,7 +5,7 @@ Checked on 24 December 2026. Versions come from Google's and Maven Central's own
 ## Summary
 
 - **The app people install has no dependency with a known vulnerability.**
-- **The tools that build it do.** Gradle 9.1.0 has 14 published advisories, two of them critical. Upgrade it first.
+- **The tools that build it did.** Gradle 9.1.0 had 14 published advisories, two of them critical. It has since been updated to 9.9.4. One moderate advisory in the Kotlin plugin is left.
 - No secrets, SQL, unsafe deserialization or path traversal were found.
 - **Google Play would reject the app as it is.** Uninstall protection breaks a policy, whatever the code quality.
 
@@ -37,7 +37,7 @@ Checked on 24 December 2026. Versions come from Google's and Maven Central's own
 
 | Tool | Current | Latest stable | Known vulnerabilities | Suggestion |
 |---|---|---|---|---|
-| Gradle | 9.1.0 | 9.9.4 | **14, two critical** | **Upgrade now** |
+| Gradle | 9.9.4 (was 9.1.0) | 9.9.4 | None (was 14, two critical) | Done |
 | Kotlin and its Compose plugin | 2.1.0 | 2.5.0 | 1, moderate | Upgrade in step 2 |
 | Android Gradle plugin | 8.7.3 | 9.5.3 | None | Upgrade in step 2. Its lint crashes on JDK 25. |
 | Kover (added) | 0.9.11 | 0.9.11 | None | Keep |
@@ -59,13 +59,7 @@ Checked on 24 December 2026. Versions come from Google's and Maven Central's own
 
 ## Upgrade order
 
-1. **Gradle to 9.9.4.** Change `distributionUrl` and `distributionSha256Sum` in `gradle-wrapper.properties`. This works with the current Android plugin: a copy of the project built, and the 35 tests run there passed. Lint, the release build and coverage were not tried with it.
-
-   ```properties
-   distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b
-   distributionUrl=https\://services.gradle.org/distributions/gradle-9.9.4-bin.zip
-   ```
-
+1. **Gradle to 9.9.4: done.** The advisories above no longer apply.
 2. **Android Gradle plugin and Kotlin together.** Plugin 9.5 needs Gradle 9.6 or newer, so this comes after step 1. Version 9 is a major release and changes how Kotlin is set up, so expect to edit `app/build.gradle.kts`. `kotlinOptions` is already reported as deprecated.
 3. **The AndroidX libraries**, with `compileSdk` raised as they require. Watch the Compose screens, as this is almost two years of changes.
 4. **Dependabot or Renovate**, so that this list does not grow back.
@@ -92,21 +86,20 @@ Checked on 24 December 2026. Versions come from Google's and Maven Central's own
 
 ### Ways round the app's own locks
 
-The person using the phone is the "attacker" here. These routes are open today:
+The person using the phone is the "attacker" here. These routes are open today. Changing only the date, clearing storage and keeping an app open across midnight were fixed after the audit.
 
 | Route | Finding |
 |---|---|
-| Move the phone's date forward | AUDIT-08 |
-| Clear FocusLite's storage | AUDIT-07 |
-| Keep an app open across midnight | AUDIT-04 |
-| Use a browser that is not on the list, or add a dot to the address | AUDIT-16, AUDIT-12 |
-| Turn off usage access | AUDIT-20 |
+| Change the phone's date and then restart it | AUDIT-08 |
+| Leave accessibility off, which it is by default, and use the website, or uninstall the app | AUDIT-41 |
+| Use a browser that is not on the list | AUDIT-16 |
+| Turn off usage access, though the notification then says so | AUDIT-20 |
 | Untick an app during a session | AUDIT-35 |
 | Safe mode, `adb`, or a second user profile | Cannot be closed by a normal app |
 
 ### Privacy
 
-The accessibility service can read any screen, which is the most sensitive access Android offers. The code reads the address bar in listed browsers, and the text of settings, store, launcher and uninstall screens while an app is locked. It stores none of it. The description shown by Android says the same.
+Accessibility is optional and off by default, because payment apps refuse to work beside it (AUDIT-41). The accessibility service can read any screen, which is the most sensitive access Android offers. The code reads the address bar in listed browsers, and the text of settings, store, launcher and uninstall screens while an app is locked. It stores none of it. The description shown by Android says the same.
 
 One year of daily totals is stored on the phone. Backups are off, so it does not reach a Google account.
 
@@ -116,7 +109,7 @@ Sources: [Permissions policy](https://support.google.com/googleplay/android-deve
 
 1. **Uninstall protection is not allowed.** The accessibility API may not be used to "prevent the ability for users to disable or uninstall any app or service". The exceptions are parental control and enterprise apps, and FocusLite is neither.
 2. **Forcing the home screen for 24 hours** may break the same rule about changing settings. This is an interpretation, so ask Google.
-3. **A consent screen is required** before accessibility is turned on. It must be inside the app, separate from other notices, say what is read and why, and need a clear "I agree".
+3. **A consent screen is required** before accessibility is turned on. It must be inside the app, separate from other notices, say what is read and why, and need a clear "I agree". FocusLite has this now. Have the wording checked against the policy before publishing.
 4. **A declaration** in Play Console and a note in the store listing are required too.
 5. **Launchers may not claim to be accessibility tools.** FocusLite does not, which is right.
 6. **API 36 is required** for new apps since 31 August 2026.

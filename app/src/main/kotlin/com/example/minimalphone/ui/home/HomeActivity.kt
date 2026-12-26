@@ -84,7 +84,7 @@ class HomeActivity : ComponentActivity() {
 
     private fun lockPhone() {
         if (!viewModel.lockPhone()) {
-            Toast.makeText(this, "Turn on FocusLite in Accessibility to lock by double-tap", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Double-tap to lock needs accessibility access. See FocusLite's settings.", Toast.LENGTH_LONG).show()
         }
     }
 

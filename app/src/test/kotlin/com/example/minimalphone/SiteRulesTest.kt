@@ -42,7 +42,7 @@ class SiteRulesTest {
         assertEquals("reddit.com", SiteRules.hostOf("https://instagram.com@reddit.com/r/all"))
 
     @Test
-    fun `a dot after the address does not get round a block`() = knownBug("AUDIT-12") {
+    fun `a dot after the address does not get round a block`() {
         assertEquals(setOf("com.reddit.frontpage"), SiteRules.packagesFor(SiteRules.hostOf("reddit.com./r/all")!!))
     }
 }

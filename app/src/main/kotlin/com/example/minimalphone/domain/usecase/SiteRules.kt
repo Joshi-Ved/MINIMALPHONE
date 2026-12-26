@@ -48,6 +48,8 @@ object SiteRules {
             .substringBefore('/').substringBefore('?').substringBefore('#')
             .substringAfter('@').substringBefore(':')
             .lowercase()
+            // "reddit.com." is a valid way to write reddit.com.
+            .removeSuffix(".")
         return host.takeIf { '.' in it && it.none(Char::isWhitespace) }
     }
 }

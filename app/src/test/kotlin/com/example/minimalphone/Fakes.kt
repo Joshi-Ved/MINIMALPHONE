@@ -4,6 +4,7 @@ import com.example.minimalphone.domain.model.AppBlockMode
 import com.example.minimalphone.domain.model.FocusSchedule
 import com.example.minimalphone.domain.model.FocusSession
 import com.example.minimalphone.domain.model.FocusSettings
+import com.example.minimalphone.domain.model.FrontScreen
 import com.example.minimalphone.domain.model.HomeSettings
 import com.example.minimalphone.domain.model.InstalledApp
 import com.example.minimalphone.domain.model.UsageSnapshot
@@ -40,10 +41,9 @@ class FakeSettingsRepository(initial: FocusSettings = FocusSettings()) : Setting
             else -> it.copy(appLimits = it.appLimits + (packageName to minutes))
         }
     }
-    override suspend fun lockForToday(packages: Set<String>) = state.update {
-        val today = todayStamp()
-        val held = if (it.lockedDay == today) it.lockedPackages else emptySet()
-        it.copy(lockedDay = today, lockedPackages = held + packages)
+    override suspend fun lockOn(day: LocalDate, packages: Set<String>) = state.update {
+        val held = if (it.lockedDay == day.toString()) it.lockedPackages else emptySet()
+        it.copy(lockedDay = day.toString(), lockedPackages = held + packages)
     }
     override suspend fun setProtectLocks(enabled: Boolean) = state.update {
         if (enabled || !it.hasLocksOn(todayStamp())) it.copy(protectLocks = enabled) else it
@@ -73,6 +73,9 @@ class FakeUsageRepository(
     override suspend fun queryTodayUsage(): UsageSnapshot = today.also { queries++ }
     override suspend fun queryUsageOn(date: LocalDate): UsageSnapshot =
         (byDate[date] ?: if (date == LocalDate.now()) today else UsageSnapshot()).also { queries++ }
+
+    var front: FrontScreen? = null
+    override suspend fun screenInFront(sinceMillis: Long, previous: FrontScreen?): FrontScreen? = front
 }
 
 class FakeAppsRepository(

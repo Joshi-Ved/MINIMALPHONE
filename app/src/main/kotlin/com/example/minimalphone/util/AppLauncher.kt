@@ -4,6 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import com.example.minimalphone.R
 
 /** Opens an app like its launcher icon would. Returns false if it is gone or disabled. */
 fun Context.launchApp(packageName: String): Boolean {
@@ -29,6 +32,20 @@ fun Context.openWebPage(url: String, browser: String?): Boolean {
         true
     } catch (_: ActivityNotFoundException) {
         false
+    }
+}
+
+/** Opens a page of Android's settings, or the main settings with a hint if this phone does not have that page. */
+fun Context.openSettingsPage(page: Intent) {
+    try {
+        startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, R.string.settings_page_missing, Toast.LENGTH_LONG).show()
+        try {
+            startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            // The message has already said where to look.
+        }
     }
 }
 
