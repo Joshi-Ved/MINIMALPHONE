@@ -21,10 +21,12 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  lint:
-    name: Lint and type-check
+  unit-test:
+    # One job on purpose: lint needs the test libraries too, among them a file of 165 MB. A separate
+    # lint job had to fetch it again, and Maven Central refused with "429 Too Many Requests".
+    name: Unit tests, coverage and lint
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Lint in this version of the Android Gradle plugin crashes on JDK 25.
@@ -32,40 +34,24 @@ jobs:
         with: { distribution: temurin, java-version: "21" }
       # Caches dependencies, the Gradle distribution and build outputs. Only main writes to the cache.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - name: Type-check app and test code
-        run: bash ./gradlew compileDebugKotlin compileDebugUnitTestKotlin compileDebugAndroidTestKotlin --build-cache
-      - name: Android lint
-        run: bash ./gradlew lintDebug --build-cache
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: lint-report
-          path: app/build/reports/lint-results-debug.*
-          retention-days: 14
-
-  unit-test:
-    name: Unit tests and coverage
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with: { distribution: temurin, java-version: "21" }
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - name: Test, report coverage, and fail below 80% of lines
         run: bash ./gradlew testDebugUnitTest koverHtmlReportDebug koverXmlReportDebug koverVerifyDebug -PtestForks=2 --build-cache
+      - name: Type-check the emulator tests and run Android lint
+        if: ${{ !cancelled() }} # Also after a failed test, so that one run shows every problem.
+        run: bash ./gradlew compileDebugAndroidTestKotlin lintDebug --continue --build-cache
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: test-and-coverage-reports
+          name: test-coverage-and-lint-reports
           path: |
             app/build/reports/tests/
             app/build/reports/kover/
+            app/build/reports/lint-results-debug.*
           retention-days: 14
 
   build:
     name: Build
-    needs: [lint, unit-test]
+    needs: unit-test
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
